@@ -39,6 +39,7 @@ jobs:
           VERSION="${GITHUB_REF_NAME:-v0.1.0}"
           APP_DIR="dist/PhotoDew Agent.app"
           mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
+          cp assets/AppIcon.icns "$APP_DIR/Contents/Resources/AppIcon.icns"
           go build -trimpath -ldflags="-s -w" -o "$APP_DIR/Contents/MacOS/photodew-agent" ./cmd/photodew-agent
           cat > "$APP_DIR/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
@@ -48,6 +49,7 @@ jobs:
             <key>CFBundleName</key><string>PhotoDew Agent</string>
             <key>CFBundleDisplayName</key><string>PhotoDew Agent</string>
             <key>CFBundleIdentifier</key><string>com.photodew.agent</string>
+            <key>CFBundleIconFile</key><string>AppIcon</string>
             <key>CFBundleVersion</key><string>${VERSION#v}</string>
             <key>CFBundleShortVersionString</key><string>${VERSION#v}</string>
             <key>CFBundleExecutable</key><string>photodew-agent</string>
@@ -89,9 +91,11 @@ jobs:
           $iss = @"
           [Setup]
           AppName=PhotoDew Agent
-          AppVersion=0.1.0
+          AppVersion=0.1.2
           DefaultDirName={autopf}\PhotoDew Agent
           DefaultGroupName=PhotoDew Agent
+          SetupIconFile=assets\icon.ico
+          UninstallDisplayIcon={app}\icon.ico
           OutputDir=dist
           OutputBaseFilename=PhotoDew-Agent-windows-${{ matrix.goarch }}-setup
           Compression=lzma
@@ -99,9 +103,10 @@ jobs:
           ArchitecturesAllowed=x64compatible arm64
           [Files]
           Source: "dist\photodew-agent.exe"; DestDir: "{app}"; Flags: ignoreversion
+          Source: "assets\icon.ico"; DestDir: "{app}"; Flags: ignoreversion
           [Icons]
-          Name: "{group}\PhotoDew Agent"; Filename: "{app}\photodew-agent.exe"
-          Name: "{userstartup}\PhotoDew Agent"; Filename: "{app}\photodew-agent.exe"; Parameters: "--headless"
+          Name: "{group}\PhotoDew Agent"; Filename: "{app}\photodew-agent.exe"; IconFilename: "{app}\icon.ico"
+          Name: "{userstartup}\PhotoDew Agent"; Filename: "{app}\photodew-agent.exe"; Parameters: "--headless"; IconFilename: "{app}\icon.ico"
           [Run]
           Filename: "{app}\photodew-agent.exe"; Description: "Launch PhotoDew Agent"; Flags: nowait postinstall skipifsilent
           "@
@@ -133,8 +138,9 @@ jobs:
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           VERSION="${VERSION:-0.1.0}"
-          mkdir -p dist pkg/DEBIAN pkg/usr/local/bin pkg/usr/share/applications
+          mkdir -p dist pkg/DEBIAN pkg/usr/local/bin pkg/usr/share/applications pkg/usr/share/icons/hicolor/512x512/apps
           go build -trimpath -ldflags="-s -w" -o pkg/usr/local/bin/photodew-agent ./cmd/photodew-agent
+          cp assets/icon-512.png pkg/usr/share/icons/hicolor/512x512/apps/photodew-agent.png
           tar -czf "dist/PhotoDew-Agent-linux-${{ matrix.goarch }}.tar.gz" -C pkg/usr/local/bin photodew-agent
           cat > pkg/DEBIAN/control <<EOF
           Package: photodew-agent
@@ -149,6 +155,7 @@ jobs:
           [Desktop Entry]
           Name=PhotoDew Agent
           Exec=/usr/local/bin/photodew-agent
+          Icon=photodew-agent
           Type=Application
           Categories=Graphics;
           EOF
