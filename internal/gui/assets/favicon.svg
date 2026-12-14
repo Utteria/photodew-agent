@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="PhotoDew">
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="#0E8A98" />
+  <g>
+    <path fill-rule="evenodd" clip-rule="evenodd" fill="#F8F7F4" d="M 18 14 H 33 C 44.5 14, 52 21.5, 52 32 C 52 42.5, 44.5 50, 33 50 H 18 Z M 33 20.5 C 33 20.5, 25 30, 25 36.5 C 25 40.9, 28.6 44, 33 44 C 37.4 44, 41 40.9, 41 36.5 C 41 30, 33 20.5, 33 20.5 Z"/>
+    <circle cx="33" cy="36.5" r="3.4" fill="#F29F3D"/>
+  </g>
+</svg>
