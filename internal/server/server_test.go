@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: MIT
+package server
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/Utteria/photodew-agent/internal/fonts"
+)
+
+func TestOriginAllowlistAndTokenAuth(t *testing.T) {
+	reg := fonts.NewRegistry()
+	srv := New("127.0.0.1:43123", "test-secret-token", reg, nil)
+	handler := srv.Handler()
+
+	// 1. Disallowed origin must be rejected (403)
+	req := httptest.NewRequest(http.MethodPost, "/rpc", bytes.NewBufferString(`{"id":"1","method":"agent.hello","params":{}}`))
+	req.Header.Set("Origin", "https://evil.example.com")
+	req.Header.Set("X-Photoia-Token", "test-secret-token")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for untrusted origin, got %d", rec.Code)
+	}
+
+	// 2. Missing token from photodew.com must be rejected (401)
+	req = httptest.NewRequest(http.MethodPost, "/rpc", bytes.NewBufferString(`{"id":"2","method":"agent.hello","params":{}}`))
+	req.Header.Set("Origin", "https://photodew.com")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without token, got %d", rec.Code)
+	}
+
+	// 3. Valid origin + token succeeds and returns capabilities
+	req = httptest.NewRequest(http.MethodPost, "/rpc", bytes.NewBufferString(`{"id":"3","method":"agent.hello","params":{}}`))
+	req.Header.Set("Origin", "https://photodew.com")
+	req.Header.Set("X-Photoia-Token", "test-secret-token")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for valid hello, got %d", rec.Code)
+	}
+	var reply rpcReply
+	if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {
+		t.Fatalf("decode reply: %v", err)
+	}
+	if reply.Error != nil {
+		t.Fatalf("unexpected rpc error: %+v", reply.Error)
+	}
+}

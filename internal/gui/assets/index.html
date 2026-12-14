@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PhotoDew Agent</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="pd-app">
+      <aside class="pd-sidebar">
+        <div class="pd-brand">
+          <span class="pd-brand__dot" aria-hidden="true"></span>
+          <div>
+            <div class="pd-brand__name">PhotoDew Agent</div>
+            <div class="pd-brand__ver" id="agent-version">v0.1.0 · MIT</div>
+          </div>
+        </div>
+        <nav class="pd-nav" role="tablist">
+          <button type="button" class="pd-nav__item is-active" data-tab="overview">概览 · Overview</button>
+          <button type="button" class="pd-nav__item" data-tab="fonts">系统字体 · Fonts</button>
+          <button type="button" class="pd-nav__item" data-tab="security">安全与审计 · Audit</button>
+        </nav>
+        <div class="pd-sidebar__foot">
+          <div class="pd-status-pill">
+            <span class="pd-status-pill__dot"></span>
+            <span>仅本机回环 · 0 遥测</span>
+          </div>
+          <a class="pd-open-web" href="https://photodew.com" target="_blank" rel="noreferrer">
+            打开 photodew.com →
+          </a>
+        </div>
+      </aside>
+
+      <main class="pd-main">
+        <section class="pd-panel is-active" id="tab-overview">
+          <header class="pd-head">
+            <h1>本地资源桥接运行中</h1>
+            <p>安全地将本机系统字体桥接给 PhotoDew 浏览器编辑器，图片与字体绝不上传至任何服务器。</p>
+          </header>
+
+          <div class="pd-stats">
+            <div class="pd-stat-card">
+              <div class="pd-stat-card__label">本地端点</div>
+              <div class="pd-stat-card__val pd-mono" id="stat-endpoint">http://127.0.0.1:43123</div>
+            </div>
+            <div class="pd-stat-card">
+              <div class="pd-stat-card__label">已扫描系统字体</div>
+              <div class="pd-stat-card__val" id="stat-fonts">0</div>
+            </div>
+          </div>
+
+          <div class="pd-card">
+            <div class="pd-card__head">
+              <strong>配对密钥（Pairing Token）</strong>
+              <span class="pd-badge">会话隔离</span>
+            </div>
+            <p class="pd-muted">
+              在 PhotoDew 网页版「设置 → 本地代理」填入以下端点与配对密钥，即可立即使用本机全部系统字体。
+            </p>
+            <div class="pd-token-row">
+              <code class="pd-token-code" id="pairing-token">loading…</code>
+              <button type="button" class="pd-btn pd-btn--primary" id="copy-token-btn">复制密钥</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="pd-panel" id="tab-fonts">
+          <header class="pd-head pd-head--row">
+            <div>
+              <h1>本机系统字体</h1>
+              <p id="font-dirs-hint">已扫描操作系统字体目录</p>
+            </div>
+            <button type="button" class="pd-btn" id="rescan-fonts-btn">重新扫描</button>
+          </header>
+          <input type="search" class="pd-input" id="font-search" placeholder="搜索本机字体名称…" />
+          <div class="pd-font-list" id="font-list"></div>
+        </section>
+
+        <section class="pd-panel" id="tab-security">
+          <header class="pd-head">
+            <h1>安全白名单与访问审计</h1>
+            <p>仅允许以下受信任域名连接本机回环端口，所有跨源请求均可实时审计。</p>
+          </header>
+          <div class="pd-card">
+            <div class="pd-card__head"><strong>允许的来源（Origin Allowlist）</strong></div>
+            <div class="pd-chip-row" id="origins-list"></div>
+          </div>
+          <div class="pd-card">
+            <div class="pd-card__head"><strong>最近请求日志</strong></div>
+            <div class="pd-audit-list" id="audit-list"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>
