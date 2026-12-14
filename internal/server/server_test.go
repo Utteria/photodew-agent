@@ -26,23 +26,22 @@ func TestOriginAllowlistAndTokenAuth(t *testing.T) {
 		t.Fatalf("expected 403 for untrusted origin, got %d", rec.Code)
 	}
 
-	// 2. Missing token from photodew.com must be rejected (401)
-	req = httptest.NewRequest(http.MethodPost, "/rpc", bytes.NewBufferString(`{"id":"2","method":"agent.hello","params":{}}`))
+	// 2. Non-font RPC without token from photodew.com must still be rejected (401)
+	req = httptest.NewRequest(http.MethodPost, "/rpc", bytes.NewBufferString(`{"id":"2","method":"agent.fs.write","params":{}}`))
 	req.Header.Set("Origin", "https://photodew.com")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("expected 401 without token, got %d", rec.Code)
+		t.Fatalf("expected 401 without token for privileged rpc, got %d", rec.Code)
 	}
 
-	// 3. Valid origin + token succeeds and returns capabilities
+	// 3. Trusted origin read-only hello/fonts succeeds automatically without manual token
 	req = httptest.NewRequest(http.MethodPost, "/rpc", bytes.NewBufferString(`{"id":"3","method":"agent.hello","params":{}}`))
 	req.Header.Set("Origin", "https://photodew.com")
-	req.Header.Set("X-Photoia-Token", "test-secret-token")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200 for valid hello, got %d", rec.Code)
+		t.Fatalf("expected 200 for trusted origin hello, got %d", rec.Code)
 	}
 	var reply rpcReply
 	if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {

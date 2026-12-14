@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	AgentVersion    = "0.1.0"
+	AgentVersion    = "0.1.1"
 	ProtocolVersion = 1
 )
 
@@ -191,6 +191,8 @@ func (s *Server) Handler() http.Handler {
 	})
 
 	// PhotoDew Web JSON-RPC endpoint (compatible with apps/v2/src/host/agent-transport.ts).
+	// Read-only font discovery is automatically authorized for allowlisted PhotoDew origins
+	// (strict Origin check already passed in applyCORS), matching Figma Agent's zero-friction UX.
 	mux.HandleFunc("/rpc", func(w http.ResponseWriter, r *http.Request) {
 		if !s.applyCORS(w, r) {
 			return
@@ -200,17 +202,21 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		origin := r.Header.Get("Origin")
-		if !s.checkToken(r) {
-			s.recordAudit(origin, "rpc", http.StatusUnauthorized, "invalid pairing token")
-			writeJSON(w, http.StatusUnauthorized, rpcReply{
-				Error: &rpcError{Code: "AGENT_UNAUTHORIZED", Message: "Invalid or missing pairing token"},
-			})
-			return
-		}
 		var req rpcRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, rpcReply{
 				Error: &rpcError{Code: "INVALID_JSON", Message: err.Error()},
+			})
+			return
+		}
+		readOnlyFontRpc := req.Method == "agent.hello" ||
+			req.Method == "agent.ping" ||
+			req.Method == "agent.fonts.list" ||
+			req.Method == "agent.fonts.refresh"
+		if !readOnlyFontRpc && !s.checkToken(r) {
+			s.recordAudit(origin, req.Method, http.StatusUnauthorized, "invalid pairing token")
+			writeJSON(w, http.StatusUnauthorized, rpcReply{
+				Error: &rpcError{Code: "AGENT_UNAUTHORIZED", Message: "Invalid or missing pairing token"},
 			})
 			return
 		}
@@ -219,19 +225,12 @@ func (s *Server) Handler() http.Handler {
 	})
 
 	// Stream raw system font binary by fontRef (never accepts file paths).
+	// Protected by strict Origin allowlist in applyCORS.
 	mux.HandleFunc("/fonts/", func(w http.ResponseWriter, r *http.Request) {
 		if !s.applyCORS(w, r) {
 			return
 		}
 		origin := r.Header.Get("Origin")
-		// Allow same-origin UI preview without token; require token for cross-origin web requests.
-		if origin != "" && !strings.HasPrefix(origin, "http://127.0.0.1") && !strings.HasPrefix(origin, "http://localhost") {
-			if !s.checkToken(r) {
-				s.recordAudit(origin, "GET /fonts", http.StatusUnauthorized, "invalid token")
-				http.Error(w, "unauthorized", http.StatusUnauthorized)
-				return
-			}
-		}
 		ref := strings.TrimPrefix(r.URL.Path, "/fonts/")
 		data, entry, ok := s.Fonts.ReadFontFile(ref)
 		if !ok {
