@@ -129,7 +129,11 @@ jobs:
           MOUNT_DIR="$(hdiutil attach -readwrite -noverify -noautoopen "$RW_DMG" | awk '/\/Volumes\// {for (i=3;i<=NF;i++) printf "%s%s", $i, (i<NF?" ":""); print ""}' | head -n 1)"
           if [ -n "$MOUNT_DIR" ]; then
             SetFile -a C "$MOUNT_DIR"
-            hdiutil detach "$MOUNT_DIR" -quiet
+            for i in 1 2 3 4 5; do
+              hdiutil detach "$MOUNT_DIR" -quiet && break
+              sleep 2
+              hdiutil detach -force "$MOUNT_DIR" -quiet && break
+            done
           fi
           hdiutil convert "$RW_DMG" -format UDZO -o "$DMG_PATH" -ov
           rm -f "$RW_DMG"
