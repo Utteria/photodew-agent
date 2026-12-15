@@ -2,8 +2,11 @@ name: Build & Release Installers (macOS / Windows / Linux)
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -17,10 +20,27 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.23'
-      - run: go test -v ./internal/server/... ./internal/fonts/... ./internal/i18n/... ./internal/catalog/...
+      - name: Go race unit tests
+        run: go test -race -v ./internal/server/... ./internal/fonts/... ./internal/i18n/... ./internal/catalog/...
+      - name: Install GTK / WebKit2GTK for native binary build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config
+      - name: Build binary for UI E2E acceptance
+        run: go build -tags "production,webkit2_41" -o /tmp/photodew-agent-e2e ./cmd/photodew-agent
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Playwright & run full UI-level user-journey E2E acceptance
+        working-directory: e2e
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install chromium
+          AGENT_BIN=/tmp/photodew-agent-e2e npm run e2e
 
   build-macos:
     needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     strategy:
       matrix:
@@ -143,6 +163,7 @@ jobs:
 
   build-windows:
     needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     strategy:
       matrix:
@@ -196,6 +217,7 @@ jobs:
 
   build-linux:
     needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     strategy:
       matrix:
         include:
