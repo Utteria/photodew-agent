@@ -1,0 +1,11 @@
+name = "photodew-fonts-mirror"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+routes = [
+  { pattern = "fonts.photodew.com", custom_domain = true }
+]
+
+[[r2_buckets]]
+binding = "FONTS_BUCKET"
+bucket_name = "photodew-fonts"

@@ -12,12 +12,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Utteria/photodew-agent/internal/catalog"
 	"github.com/Utteria/photodew-agent/internal/fonts"
 	"github.com/Utteria/photodew-agent/internal/i18n"
 )
 
 const (
-	AgentVersion    = "0.2.7"
+	AgentVersion    = "0.3.0"
 	ProtocolVersion = 1
 )
 
@@ -34,6 +35,7 @@ type Server struct {
 	Token          string
 	AllowedOrigins []string
 	Fonts          *fonts.Registry
+	Catalog        *catalog.Manager
 	GuiFS          fs.FS
 	PickDir        func() (string, error)
 	OpenURL        func(url string)
@@ -86,6 +88,7 @@ func New(addr, token string, reg *fonts.Registry, guiFS fs.FS) *Server {
 		Token:          token,
 		AllowedOrigins: DefaultAllowedOrigins(),
 		Fonts:          reg,
+		Catalog:        catalog.NewManager(catalog.DefaultMirrorBase),
 		GuiFS:          guiFS,
 		auditLog:       make([]AuditEntry, 0, 100),
 	}
@@ -337,6 +340,84 @@ func (s *Server) Handler() http.Handler {
 			cb(norm)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"locale": norm})
+	})
+
+	mux.HandleFunc("/api/catalog", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyCORS(w, r) {
+			return
+		}
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		force := r.URL.Query().Get("refresh") == "1"
+		cat, err := s.Catalog.FetchCatalog(force)
+		if err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"total":        cat.Total,
+			"mirrorBase":   cat.MirrorBase,
+			"fonts":        cat.Fonts,
+			"installedIds": s.Catalog.InstalledIDs(),
+		})
+	})
+
+	mux.HandleFunc("/api/catalog/install", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyCORS(w, r) {
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var body struct {
+			ID string `json:"id"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+			return
+		}
+		rec, err := s.Catalog.Install(body.ID)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		fontCount := s.Fonts.Refresh()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"installed":    rec,
+			"installedIds": s.Catalog.InstalledIDs(),
+			"fontCount":    fontCount,
+			"fonts":        s.Fonts.List(),
+		})
+	})
+
+	mux.HandleFunc("/api/catalog/uninstall", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyCORS(w, r) {
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var body struct {
+			ID string `json:"id"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+			return
+		}
+		if err := s.Catalog.Uninstall(body.ID); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		fontCount := s.Fonts.Refresh()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"installedIds": s.Catalog.InstalledIDs(),
+			"fontCount":    fontCount,
+			"fonts":        s.Fonts.List(),
+		})
 	})
 
 	// PhotoDew Web JSON-RPC endpoint (compatible with apps/v2/src/host/agent-transport.ts).

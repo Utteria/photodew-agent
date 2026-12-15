@@ -20,6 +20,7 @@
         <nav class="pd-nav" role="tablist">
           <button type="button" class="pd-nav__item is-active" data-tab="overview" data-i18n="navOverview">Overview</button>
           <button type="button" class="pd-nav__item" data-tab="fonts" data-i18n="navFonts">Local Fonts</button>
+          <button type="button" class="pd-nav__item" data-tab="catalog" data-i18n="navCatalog">Free Fonts</button>
           <button type="button" class="pd-nav__item" data-tab="security" data-i18n="navAudit">Audit Log</button>
         </nav>
         <div class="pd-sidebar__foot">
@@ -100,6 +101,57 @@
 
           <input type="search" class="pd-input" id="font-search" data-i18n-placeholder="searchPlaceholder" placeholder="Search local font names…" />
           <div class="pd-font-list" id="font-list"></div>
+        </section>
+
+        <section class="pd-panel" id="tab-catalog">
+          <header class="pd-head pd-head--row">
+            <div>
+              <h1 data-i18n="catalogTitle">Global Free Commercial Fonts</h1>
+              <p data-i18n="catalogDesc">1,995+ open-source fonts (SIL OFL / Apache 2.0 / MIT) accelerated globally via fonts.photodew.com. Install to your OS in one click.</p>
+            </div>
+            <span class="pd-badge" id="catalog-count-badge">0</span>
+          </header>
+
+          <div class="pd-card pd-tester-card">
+            <div class="pd-tester-row">
+              <input
+                type="text"
+                class="pd-input pd-tester-input"
+                id="catalog-preview-text"
+                data-i18n-placeholder="previewPlaceholder"
+                placeholder="Type any headline to preview all fonts live…"
+              />
+              <label class="pd-size-ctrl">
+                <span id="catalog-size-val">26px</span>
+                <input type="range" id="catalog-size-slider" min="18" max="52" value="26" />
+              </label>
+            </div>
+            <div class="pd-filter-row">
+              <input
+                type="search"
+                class="pd-input pd-filter-search"
+                id="catalog-search"
+                data-i18n-placeholder="catalogSearchPlaceholder"
+                placeholder="Search 1,995+ fonts by name…"
+              />
+              <select class="pd-select pd-filter-select" id="catalog-script-select" aria-label="Writing System"></select>
+              <select class="pd-select pd-filter-select" id="catalog-cat-select" aria-label="Category"></select>
+              <label class="pd-check-pill">
+                <input type="checkbox" id="catalog-only-variable" />
+                <span data-i18n="filterVariable">Variable</span>
+              </label>
+              <label class="pd-check-pill">
+                <input type="checkbox" id="catalog-only-installed" />
+                <span data-i18n="filterInstalled">Installed</span>
+              </label>
+            </div>
+            <div class="pd-dir-feedback" id="catalog-feedback" aria-live="polite"></div>
+          </div>
+
+          <div class="pd-catalog-list" id="catalog-list"></div>
+          <div class="pd-catalog-more-wrap">
+            <button type="button" class="pd-btn" id="catalog-load-more" hidden data-i18n="loadMore">Load More</button>
+          </div>
         </section>
 
         <section class="pd-panel" id="tab-security">

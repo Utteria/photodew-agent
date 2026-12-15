@@ -198,3 +198,48 @@ body {
   display: grid; grid-template-columns: 72px 150px 1fr 48px; gap: 8px;
   padding: 6px 8px; border-radius: var(--r-sm); background: var(--card);
 }
+
+.pd-tester-card { gap: 10px; }
+.pd-tester-row { display: flex; align-items: center; gap: 10px; }
+.pd-tester-input { flex: 1 1 auto; min-width: 0; min-height: 36px; font-size: 13.5px; }
+.pd-size-ctrl {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 11.5px; color: var(--muted); white-space: nowrap;
+}
+.pd-size-ctrl input[type="range"] { width: 84px; accent-color: var(--accent); }
+.pd-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pd-filter-search { flex: 1 1 180px; min-width: 140px; min-height: 32px; font-size: 12px; }
+.pd-filter-select { width: auto; min-width: 128px; }
+.pd-check-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  min-height: 32px; padding: 0 10px; border-radius: var(--r-md);
+  border: 1px solid var(--border); background: var(--control);
+  font-size: 12px; cursor: pointer; user-select: none;
+}
+.pd-check-pill input { accent-color: var(--accent); margin: 0; }
+
+.pd-catalog-list { display: flex; flex-direction: column; gap: 10px; }
+.pd-catalog-card {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--r-lg);
+  background: var(--surface);
+}
+.pd-catalog-card__head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.pd-catalog-card__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pd-catalog-card__title { font-size: 14px; font-weight: 700; }
+.pd-catalog-tag {
+  padding: 2px 7px; border-radius: 999px; background: var(--control);
+  color: var(--muted); font-size: 10.5px; font-weight: 600;
+}
+.pd-catalog-tag--license { background: var(--accent-soft); color: var(--accent); }
+.pd-catalog-card__preview {
+  padding: 8px 4px 4px;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg);
+}
+.pd-catalog-more-wrap { display: flex; justify-content: center; padding: 6px 0 12px; }

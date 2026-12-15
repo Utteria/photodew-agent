@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.23'
-      - run: go test -v ./internal/server/... ./internal/fonts/... ./internal/i18n/...
+      - run: go test -v ./internal/server/... ./internal/fonts/... ./internal/i18n/... ./internal/catalog/...
 
   build-macos:
     needs: test
