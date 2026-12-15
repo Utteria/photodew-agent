@@ -148,6 +148,7 @@ body {
   border: 1px solid var(--border); border-radius: var(--r-md);
   background: var(--surface); color: var(--fg);
   font: inherit; font-weight: 600; cursor: pointer;
+  white-space: nowrap; flex-shrink: 0;
 }
 .pd-btn:hover { background: var(--hover); }
 .pd-btn--primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
@@ -341,3 +342,68 @@ body {
   white-space: nowrap;
 }
 .pd-download-banner__actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+.pd-icc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  min-width: 0;
+}
+.pd-icc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: var(--r-sm);
+  background: var(--card);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+.pd-icc-row__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.pd-icc-row__tags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.pd-version-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--card);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+.pd-version-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+.pd-version-row__meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}

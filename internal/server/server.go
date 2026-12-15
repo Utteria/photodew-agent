@@ -3,6 +3,7 @@ package server
 
 import (
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -16,13 +17,16 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Utteria/photodew-agent/internal/assets"
 	"github.com/Utteria/photodew-agent/internal/catalog"
 	"github.com/Utteria/photodew-agent/internal/fonts"
 	"github.com/Utteria/photodew-agent/internal/i18n"
+	"github.com/Utteria/photodew-agent/internal/icc"
+	"github.com/Utteria/photodew-agent/internal/workspace"
 )
 
 const (
-	AgentVersion    = "0.4.7"
+	AgentVersion    = "0.5.0"
 	ProtocolVersion = 1
 )
 
@@ -40,6 +44,9 @@ type Server struct {
 	AllowedOrigins []string
 	Fonts          *fonts.Registry
 	Catalog        *catalog.Manager
+	ICC            *icc.Registry
+	Assets         *assets.Registry
+	Workspace      *workspace.Manager
 	GuiFS          fs.FS
 	PickDir        func() (string, error)
 	OpenURL        func(url string)
@@ -93,6 +100,9 @@ func New(addr, token string, reg *fonts.Registry, guiFS fs.FS) *Server {
 		AllowedOrigins: DefaultAllowedOrigins(),
 		Fonts:          reg,
 		Catalog:        catalog.NewManager(catalog.DefaultMirrorBase),
+		ICC:            icc.NewRegistry(),
+		Assets:         assets.NewRegistry(""),
+		Workspace:      workspace.NewManager(""),
 		GuiFS:          guiFS,
 		auditLog:       make([]AuditEntry, 0, 100),
 	}
@@ -210,7 +220,7 @@ func (s *Server) applyCORS(w http.ResponseWriter, r *http.Request) bool {
 		w.Header().Set("Access-Control-Allow-Origin", origin)
 		w.Header().Set("Vary", "Origin")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Photoia-Token")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
 		if r.Header.Get("Access-Control-Request-Private-Network") == "true" {
 			w.Header().Set("Access-Control-Allow-Private-Network", "true")
 		}
@@ -252,6 +262,9 @@ func (s *Server) Handler() http.Handler {
 			"fontCount":       len(s.Fonts.List()),
 			"fontDirs":        s.Fonts.Dirs(),
 			"customDirs":      s.Fonts.CustomDirs(),
+			"iccCount":        len(s.ICC.List()),
+			"assetCount":      len(s.Assets.List("all")),
+			"workspaceCount":  len(s.Workspace.Roots()),
 			"allowedOrigins":  s.AllowedOrigins,
 			"auditLog":        s.AuditLog(),
 		})
@@ -604,6 +617,261 @@ func (s *Server) Handler() http.Handler {
 		})
 	})
 
+	mux.HandleFunc("/api/icc", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyLocalGUIOnly(w, r) {
+			return
+		}
+		if r.Method == http.MethodPost {
+			s.ICC.Refresh()
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"profiles": s.ICC.List(),
+			"dirs":     s.ICC.Dirs(),
+		})
+	})
+
+	mux.HandleFunc("/api/assets", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyLocalGUIOnly(w, r) {
+			return
+		}
+		if r.Method == http.MethodPost {
+			s.Assets.Refresh()
+		}
+		kind := r.URL.Query().Get("kind")
+		writeJSON(w, http.StatusOK, map[string]any{
+			"dirs":   s.Assets.Dirs(),
+			"assets": s.Assets.List(kind),
+		})
+	})
+
+	mux.HandleFunc("/api/asset-dirs", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyLocalGUIOnly(w, r) {
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			writeJSON(w, http.StatusOK, map[string]any{"dirs": s.Assets.Dirs()})
+		case http.MethodPost:
+			var body struct {
+				Path string `json:"path"`
+			}
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+				return
+			}
+			count, err := s.Assets.AddDir(body.Path)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"dirs":       s.Assets.Dirs(),
+				"assetCount": count,
+				"assets":     s.Assets.List("all"),
+			})
+		case http.MethodDelete:
+			var body struct {
+				Path string `json:"path"`
+			}
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+				return
+			}
+			count := s.Assets.RemoveDir(body.Path)
+			writeJSON(w, http.StatusOK, map[string]any{
+				"dirs":       s.Assets.Dirs(),
+				"assetCount": count,
+				"assets":     s.Assets.List("all"),
+			})
+		default:
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		}
+	})
+
+	mux.HandleFunc("/api/asset-dirs/pick", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyLocalGUIOnly(w, r) {
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		s.mu.RLock()
+		pickDir := s.PickDir
+		s.mu.RUnlock()
+		if pickDir == nil {
+			writeJSON(w, http.StatusNotImplemented, map[string]any{"error": "native folder picker unavailable"})
+			return
+		}
+		dir, err := pickDir()
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		if strings.TrimSpace(dir) == "" {
+			writeJSON(w, http.StatusOK, map[string]any{"cancelled": true, "dirs": s.Assets.Dirs()})
+			return
+		}
+		count, err := s.Assets.AddDir(dir)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"cancelled":  false,
+			"added":      dir,
+			"dirs":       s.Assets.Dirs(),
+			"assetCount": count,
+			"assets":     s.Assets.List("all"),
+		})
+	})
+
+	mux.HandleFunc("/api/workspace-dirs", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyLocalGUIOnly(w, r) {
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			writeJSON(w, http.StatusOK, map[string]any{"roots": s.Workspace.Roots()})
+		case http.MethodPost:
+			var body struct {
+				Path string `json:"path"`
+			}
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+				return
+			}
+			root, err := s.Workspace.AddRoot(body.Path)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"added": root,
+				"roots": s.Workspace.Roots(),
+			})
+		case http.MethodDelete:
+			var body struct {
+				RootID string `json:"rootId"`
+				Path   string `json:"path"`
+			}
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+				return
+			}
+			target := body.RootID
+			if target == "" {
+				target = body.Path
+			}
+			s.Workspace.RemoveRoot(target)
+			writeJSON(w, http.StatusOK, map[string]any{"roots": s.Workspace.Roots()})
+		default:
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		}
+	})
+
+	mux.HandleFunc("/api/workspace-dirs/pick", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyLocalGUIOnly(w, r) {
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		s.mu.RLock()
+		pickDir := s.PickDir
+		s.mu.RUnlock()
+		if pickDir == nil {
+			writeJSON(w, http.StatusNotImplemented, map[string]any{"error": "native folder picker unavailable"})
+			return
+		}
+		dir, err := pickDir()
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		if strings.TrimSpace(dir) == "" {
+			writeJSON(w, http.StatusOK, map[string]any{"cancelled": true, "roots": s.Workspace.Roots()})
+			return
+		}
+		root, err := s.Workspace.AddRoot(dir)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"cancelled": false,
+			"added":     root,
+			"roots":     s.Workspace.Roots(),
+		})
+	})
+
+	mux.HandleFunc("/api/workspace/files", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyLocalGUIOnly(w, r) {
+			return
+		}
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		rootID := r.URL.Query().Get("rootId")
+		files, err := s.Workspace.ListFiles(rootID)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		for i := range files {
+			if vers, vErr := s.Workspace.ListVersions(rootID, files[i].RelPath); vErr == nil {
+				files[i].VersionCount = len(vers)
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"files": files})
+	})
+
+	mux.HandleFunc("/api/workspace/versions", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyLocalGUIOnly(w, r) {
+			return
+		}
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		rootID := r.URL.Query().Get("rootId")
+		relPath := r.URL.Query().Get("relPath")
+		versions, err := s.Workspace.ListVersions(rootID, relPath)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"versions": versions})
+	})
+
+	mux.HandleFunc("/api/workspace/restore", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyLocalGUIOnly(w, r) {
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var body struct {
+			RootID    string `json:"rootId"`
+			RelPath   string `json:"relPath"`
+			VersionID string `json:"versionId"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14)).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+			return
+		}
+		entry, ver, err := s.Workspace.RestoreVersion(body.RootID, body.RelPath, body.VersionID)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		s.recordAudit("local-gui", "workspace.restore", http.StatusOK, fmt.Sprintf("%s -> %s", entry.RelPath, body.VersionID))
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "file": entry, "version": ver})
+	})
+
 	// PhotoDew Web JSON-RPC endpoint (compatible with apps/v2/src/host/agent-transport.ts).
 	// Read-only font discovery is automatically authorized for allowlisted PhotoDew origins
 	// (strict Origin check already passed in applyCORS), matching Figma Agent's zero-friction UX.
@@ -623,11 +891,15 @@ func (s *Server) Handler() http.Handler {
 			})
 			return
 		}
-		readOnlyFontRpc := req.Method == "agent.hello" ||
+		readOnlyRpc := req.Method == "agent.hello" ||
 			req.Method == "agent.ping" ||
 			req.Method == "agent.fonts.list" ||
-			req.Method == "agent.fonts.refresh"
-		if !readOnlyFontRpc && !s.checkToken(r) {
+			req.Method == "agent.fonts.refresh" ||
+			req.Method == "agent.icc.list" ||
+			req.Method == "agent.icc.refresh" ||
+			req.Method == "agent.assets.list" ||
+			req.Method == "agent.assets.refresh"
+		if !readOnlyRpc && !s.checkToken(r) {
 			s.recordAudit(origin, req.Method, http.StatusUnauthorized, "invalid pairing token")
 			writeJSON(w, http.StatusUnauthorized, rpcReply{
 				Error: &rpcError{Code: "AGENT_UNAUTHORIZED", Message: "Invalid or missing pairing token"},
@@ -658,6 +930,94 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("Cache-Control", "private, max-age=3600")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(data)
+	})
+
+	// Stream raw ICC color profile binary by profileRef (strict Origin allowlist).
+	mux.HandleFunc("/icc/", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyCORS(w, r) {
+			return
+		}
+		origin := r.Header.Get("Origin")
+		ref := strings.TrimPrefix(r.URL.Path, "/icc/")
+		data, entry, ok := s.ICC.ReadProfile(ref)
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		if origin != "" {
+			s.recordAudit(origin, "agent.icc.file", http.StatusOK, entry.Name)
+		}
+		w.Header().Set("Content-Type", "application/vnd.iccprofile")
+		w.Header().Set("Cache-Control", "private, max-age=3600")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(data)
+	})
+
+	// Stream raw local creative asset by assetRef (strict Origin allowlist).
+	mux.HandleFunc("/assets/", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyCORS(w, r) {
+			return
+		}
+		origin := r.Header.Get("Origin")
+		ref := strings.TrimPrefix(r.URL.Path, "/assets/")
+		data, entry, ok := s.Assets.ReadAsset(ref)
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		if origin != "" {
+			s.recordAudit(origin, "agent.assets.file", http.StatusOK, entry.Name)
+		}
+		w.Header().Set("Content-Type", assets.MimeForExt("."+entry.Ext))
+		w.Header().Set("Cache-Control", "private, max-age=600")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(data)
+	})
+
+	// Direct workspace file read/save (strict Origin allowlist + mandatory pairing token).
+	mux.HandleFunc("/workspace/file", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyCORS(w, r) {
+			return
+		}
+		origin := r.Header.Get("Origin")
+		if !s.checkToken(r) {
+			s.recordAudit(origin, "workspace."+r.Method, http.StatusUnauthorized, "invalid pairing token")
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		rootID := r.URL.Query().Get("rootId")
+		relPath := r.URL.Query().Get("relPath")
+		switch r.Method {
+		case http.MethodGet:
+			data, entry, err := s.Workspace.ReadFile(rootID, relPath)
+			if err != nil {
+				s.recordAudit(origin, "workspace.read", http.StatusBadRequest, err.Error())
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+				return
+			}
+			s.recordAudit(origin, "workspace.read", http.StatusOK, entry.RelPath)
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(data)
+		case http.MethodPut:
+			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, workspace.MaxWriteBytes+1))
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "failed to read file payload"})
+				return
+			}
+			kind := r.URL.Query().Get("kind")
+			label := r.URL.Query().Get("label")
+			entry, ver, err := s.Workspace.WriteFileVersioned(rootID, relPath, body, kind, label)
+			if err != nil {
+				s.recordAudit(origin, "workspace.write", http.StatusBadRequest, err.Error())
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+				return
+			}
+			s.recordAudit(origin, "workspace.write", http.StatusOK, fmt.Sprintf("%s (%d B)", entry.RelPath, entry.SizeBytes))
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "file": entry, "version": ver})
+		default:
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		}
 	})
 
 	// SSE event stream for AgentTransport.
@@ -711,6 +1071,9 @@ func (s *Server) dispatchRPC(origin string, req rpcRequest) rpcReply {
 				"paired":          true,
 				"capabilities": []map[string]any{
 					{"id": "fonts", "available": true},
+					{"id": "icc", "available": true},
+					{"id": "assets", "available": true},
+					{"id": "workspace", "available": true},
 				},
 			},
 		}
@@ -732,6 +1095,139 @@ func (s *Server) dispatchRPC(origin string, req rpcRequest) rpcReply {
 		return rpcReply{
 			ID:     req.ID,
 			Result: map[string]any{"fonts": s.Fonts.List()},
+		}
+	case "agent.icc.list":
+		list := s.ICC.List()
+		s.recordAudit(origin, req.Method, http.StatusOK, fmt.Sprintf("%d profiles", len(list)))
+		return rpcReply{
+			ID:     req.ID,
+			Result: map[string]any{"profiles": list},
+		}
+	case "agent.icc.refresh":
+		count := s.ICC.Refresh()
+		s.recordAudit(origin, req.Method, http.StatusOK, fmt.Sprintf("rescanned %d profiles", count))
+		return rpcReply{
+			ID:     req.ID,
+			Result: map[string]any{"profiles": s.ICC.List()},
+		}
+	case "agent.assets.list":
+		var p struct {
+			Kind string `json:"kind"`
+		}
+		_ = json.Unmarshal(req.Params, &p)
+		list := s.Assets.List(p.Kind)
+		s.recordAudit(origin, req.Method, http.StatusOK, fmt.Sprintf("%d assets", len(list)))
+		return rpcReply{
+			ID:     req.ID,
+			Result: map[string]any{"assets": list},
+		}
+	case "agent.assets.refresh":
+		count := s.Assets.Refresh()
+		s.recordAudit(origin, req.Method, http.StatusOK, fmt.Sprintf("rescanned %d assets", count))
+		return rpcReply{
+			ID:     req.ID,
+			Result: map[string]any{"assets": s.Assets.List("all")},
+		}
+	case "agent.workspace.roots":
+		roots := s.Workspace.Roots()
+		s.recordAudit(origin, req.Method, http.StatusOK, fmt.Sprintf("%d roots", len(roots)))
+		return rpcReply{
+			ID:     req.ID,
+			Result: map[string]any{"roots": roots},
+		}
+	case "agent.workspace.list":
+		var p struct {
+			RootID string `json:"rootId"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return rpcReply{ID: req.ID, Error: &rpcError{Code: "INVALID_PARAMS", Message: err.Error()}}
+		}
+		files, err := s.Workspace.ListFiles(p.RootID)
+		if err != nil {
+			return rpcReply{ID: req.ID, Error: &rpcError{Code: "WORKSPACE_ERROR", Message: err.Error()}}
+		}
+		s.recordAudit(origin, req.Method, http.StatusOK, fmt.Sprintf("%s: %d files", p.RootID, len(files)))
+		return rpcReply{
+			ID:     req.ID,
+			Result: map[string]any{"files": files},
+		}
+	case "agent.workspace.read":
+		var p struct {
+			RootID  string `json:"rootId"`
+			RelPath string `json:"relPath"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return rpcReply{ID: req.ID, Error: &rpcError{Code: "INVALID_PARAMS", Message: err.Error()}}
+		}
+		data, entry, err := s.Workspace.ReadFile(p.RootID, p.RelPath)
+		if err != nil {
+			return rpcReply{ID: req.ID, Error: &rpcError{Code: "WORKSPACE_ERROR", Message: err.Error()}}
+		}
+		s.recordAudit(origin, req.Method, http.StatusOK, entry.RelPath)
+		return rpcReply{
+			ID: req.ID,
+			Result: map[string]any{
+				"file":       entry,
+				"dataBase64": base64.StdEncoding.EncodeToString(data),
+			},
+		}
+	case "agent.workspace.write":
+		var p struct {
+			RootID     string `json:"rootId"`
+			RelPath    string `json:"relPath"`
+			DataBase64 string `json:"dataBase64"`
+			Kind       string `json:"kind"`
+			Label      string `json:"label"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return rpcReply{ID: req.ID, Error: &rpcError{Code: "INVALID_PARAMS", Message: err.Error()}}
+		}
+		raw, err := base64.StdEncoding.DecodeString(p.DataBase64)
+		if err != nil {
+			return rpcReply{ID: req.ID, Error: &rpcError{Code: "INVALID_BASE64", Message: err.Error()}}
+		}
+		entry, ver, err := s.Workspace.WriteFileVersioned(p.RootID, p.RelPath, raw, p.Kind, p.Label)
+		if err != nil {
+			return rpcReply{ID: req.ID, Error: &rpcError{Code: "WORKSPACE_ERROR", Message: err.Error()}}
+		}
+		s.recordAudit(origin, req.Method, http.StatusOK, fmt.Sprintf("%s (%d B)", entry.RelPath, entry.SizeBytes))
+		return rpcReply{
+			ID:     req.ID,
+			Result: map[string]any{"ok": true, "file": entry, "version": ver},
+		}
+	case "agent.workspace.versions":
+		var p struct {
+			RootID  string `json:"rootId"`
+			RelPath string `json:"relPath"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return rpcReply{ID: req.ID, Error: &rpcError{Code: "INVALID_PARAMS", Message: err.Error()}}
+		}
+		versions, err := s.Workspace.ListVersions(p.RootID, p.RelPath)
+		if err != nil {
+			return rpcReply{ID: req.ID, Error: &rpcError{Code: "WORKSPACE_ERROR", Message: err.Error()}}
+		}
+		return rpcReply{
+			ID:     req.ID,
+			Result: map[string]any{"versions": versions},
+		}
+	case "agent.workspace.restore":
+		var p struct {
+			RootID    string `json:"rootId"`
+			RelPath   string `json:"relPath"`
+			VersionID string `json:"versionId"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return rpcReply{ID: req.ID, Error: &rpcError{Code: "INVALID_PARAMS", Message: err.Error()}}
+		}
+		entry, ver, err := s.Workspace.RestoreVersion(p.RootID, p.RelPath, p.VersionID)
+		if err != nil {
+			return rpcReply{ID: req.ID, Error: &rpcError{Code: "WORKSPACE_ERROR", Message: err.Error()}}
+		}
+		s.recordAudit(origin, req.Method, http.StatusOK, fmt.Sprintf("%s -> %s", entry.RelPath, p.VersionID))
+		return rpcReply{
+			ID:     req.ID,
+			Result: map[string]any{"ok": true, "file": entry, "version": ver},
 		}
 	default:
 		s.recordAudit(origin, req.Method, http.StatusNotFound, "unknown method")

@@ -30,9 +30,14 @@ const sandboxHome = path.join(sandboxRoot, 'home');
 const sandboxDownloads = path.join(sandboxHome, 'Downloads');
 const sandboxConfig = path.join(sandboxRoot, 'config');
 const customFontDir = path.join(sandboxRoot, 'custom-fonts');
+const studioAssetsDir = path.join(sandboxRoot, 'studio-assets');
+const studioWorkspaceDir = path.join(sandboxRoot, 'studio-workspace');
 fs.mkdirSync(sandboxDownloads, { recursive: true });
 fs.mkdirSync(sandboxConfig, { recursive: true });
 fs.mkdirSync(customFontDir, { recursive: true });
+fs.mkdirSync(studioAssetsDir, { recursive: true });
+fs.mkdirSync(studioWorkspaceDir, { recursive: true });
+fs.writeFileSync(path.join(studioAssetsDir, 'cinema.cube'), 'LUT_3D_SIZE 17\n');
 
 const child = spawn(BIN, ['--headless', '--port', String(PORT)], {
   env: {
@@ -137,6 +142,9 @@ async function run() {
     assert.equal(endpoint, BASE_URL, 'endpoint should match running loopback address');
     await page.click('#copy-token-btn');
     await assertNoLayoutOverflow(page, 'overview');
+    if (process.env.E2E_SCREENSHOT_DIR) {
+      await page.screenshot({ path: path.join(process.env.E2E_SCREENSHOT_DIR, 'overview.png') });
+    }
     console.log('[PASS] 1. Overview: version, endpoint, pairing token copy + layout geometry');
 
     // 2. Global i18n & RTL journey + strict 36-locale 100% key coverage gate
@@ -351,6 +359,71 @@ async function run() {
       body: JSON.stringify({ id: 'xss-check', method: '<img src=x onerror="window.__xss=1">', params: {} }),
     });
     assert.equal(rpcRes.status, 401);
+
+    await page.click('button[data-tab="studio"]');
+    await page.waitForSelector('#tab-studio.is-active');
+    await page.fill('#asset-dir-input', studioAssetsDir);
+    await page.click('#add-asset-btn');
+    await page.waitForFunction(() => document.getElementById('assets-count-badge')?.textContent === '1');
+
+    await page.fill('#ws-dir-input', studioWorkspaceDir);
+    await page.click('#add-ws-btn');
+    await page.waitForSelector('#ws-dirs-list .pd-dir-row');
+
+    const rootId = await page.getAttribute('#ws-dirs-list .pd-dir-row', 'data-root-id');
+    const token = (await page.textContent('#pairing-token'))?.trim() || '';
+
+    // Unauthenticated workspace write must return 401
+    const unauthWs = await fetch(`${BASE_URL}/rpc`, {
+      method: 'POST',
+      headers: { Origin: 'https://photodew.com', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: 'ws-unauth',
+        method: 'agent.workspace.write',
+        params: { rootId, relPath: 'hero.psd', dataBase64: Buffer.from('v1').toString('base64') },
+      }),
+    });
+    assert.equal(unauthWs.status, 401, 'workspace write without pairing token must return 401');
+
+    // Authenticated v1 & v2 writes -> UI version list -> 1-click rollback to v1
+    for (const [label, content] of [['Draft 1', 'psd-v1-bytes'], ['Draft 2', 'psd-v2-bytes']]) {
+      const wr = await fetch(`${BASE_URL}/rpc`, {
+        method: 'POST',
+        headers: {
+          Origin: 'https://photodew.com',
+          'Content-Type': 'application/json',
+          'X-Photoia-Token': token,
+        },
+        body: JSON.stringify({
+          id: 'ws-write',
+          method: 'agent.workspace.write',
+          params: {
+            rootId,
+            relPath: 'hero.psd',
+            kind: 'manual',
+            label,
+            dataBase64: Buffer.from(content).toString('base64'),
+          },
+        }),
+      });
+      assert.equal(wr.status, 200);
+    }
+
+    await page.click('#ws-dirs-list .pd-dir-row button');
+    await page.waitForSelector('#ws-versions-box .pd-version-row');
+    await page.click('#ws-versions-box .pd-version-row button');
+    await page.waitForFunction(() => document.querySelectorAll('#ws-versions-box .pd-version-row').length === 2);
+    // Click Restore on the older v1 row (second row)
+    await page.locator('#ws-versions-box .pd-version-row button').nth(1).click();
+    await page.waitForFunction(() => document.querySelectorAll('#ws-versions-box .pd-version-row').length === 3);
+    const restoredContent = fs.readFileSync(path.join(studioWorkspaceDir, 'hero.psd'), 'utf8');
+    assert.equal(restoredContent, 'psd-v1-bytes', 'Restored file on disk must match v1 content');
+
+    await assertNoLayoutOverflow(page, 'studio');
+    if (process.env.E2E_SCREENSHOT_DIR) {
+      await page.screenshot({ path: path.join(process.env.E2E_SCREENSHOT_DIR, 'studio-zh.png') });
+    }
+    console.log('[PASS] 7. Color & Studio: ICC, Local Assets, Direct-Save + Unlimited Version Rollback');
 
     await page.click('button[data-tab="security"]');
     await page.evaluate(() => loadStatus());

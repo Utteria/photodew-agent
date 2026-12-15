@@ -21,6 +21,7 @@
           <button type="button" class="pd-nav__item is-active" data-tab="overview" data-i18n="navOverview">Overview</button>
           <button type="button" class="pd-nav__item" data-tab="fonts" data-i18n="navFonts">Local Fonts</button>
           <button type="button" class="pd-nav__item" data-tab="catalog" data-i18n="navCatalog">Free Fonts</button>
+          <button type="button" class="pd-nav__item" data-tab="studio" data-i18n="navStudio">Color &amp; Studio</button>
           <button type="button" class="pd-nav__item" data-tab="security" data-i18n="navAudit">Audit Log</button>
         </nav>
         <div class="pd-sidebar__foot">
@@ -50,6 +51,14 @@
             <div class="pd-stat-card">
               <div class="pd-stat-card__label" data-i18n="statFonts">Scanned Local Fonts</div>
               <div class="pd-stat-card__val" id="stat-fonts">0</div>
+            </div>
+            <div class="pd-stat-card">
+              <div class="pd-stat-card__label" data-i18n="statICC">ICC Color Profiles</div>
+              <div class="pd-stat-card__val" id="stat-icc">0</div>
+            </div>
+            <div class="pd-stat-card">
+              <div class="pd-stat-card__label" data-i18n="statWorkspace">Studio Folders</div>
+              <div class="pd-stat-card__val" id="stat-studio">0</div>
             </div>
           </div>
 
@@ -158,6 +167,60 @@
           <div class="pd-catalog-list" id="catalog-list"></div>
           <div class="pd-catalog-more-wrap">
             <button type="button" class="pd-btn" id="catalog-load-more" hidden data-i18n="loadMore">Load More</button>
+          </div>
+        </section>
+
+        <section class="pd-panel" id="tab-studio">
+          <header class="pd-head">
+            <h1 data-i18n="studioTitle">Color Profiles, Local Assets &amp; Direct Save</h1>
+            <p data-i18n="studioDesc">Bridge OS ICC profiles, local LUTs/brushes, and authorized direct-save folders with unlimited version rollback — 0 bytes uploaded.</p>
+          </header>
+
+          <div class="pd-card">
+            <div class="pd-card__head">
+              <strong data-i18n="wsTitle">Direct-Save Workspaces (Unlimited Rollback)</strong>
+              <div class="pd-head__actions">
+                <span class="pd-badge" data-i18n="wsBadge">Token Protected</span>
+                <button type="button" class="pd-btn pd-btn--primary pd-btn--sm" id="pick-ws-btn" data-i18n="pickFolder">+ Choose Folder</button>
+              </div>
+            </div>
+            <p class="pd-muted" data-i18n="wsDesc">Authorize local project folders for instant Cmd+S direct save and autosave. Every save keeps an immutable local snapshot for unlimited rollback.</p>
+            <div class="pd-dir-input-row">
+              <input type="text" class="pd-input pd-dir-input" id="ws-dir-input" data-i18n-placeholder="wsPlaceholder" placeholder="Enter a local project folder, e.g. ~/Desktop/PhotoDew" />
+              <button type="button" class="pd-btn pd-btn--sm" id="add-ws-btn" data-i18n="addDir">Add Folder</button>
+            </div>
+            <div class="pd-dir-feedback" id="ws-feedback" aria-live="polite"></div>
+            <div class="pd-dir-list" id="ws-dirs-list"></div>
+            <div class="pd-version-box" id="ws-versions-box" hidden></div>
+          </div>
+
+          <div class="pd-card">
+            <div class="pd-card__head">
+              <strong data-i18n="assetsTitle">Local Creative Assets (LUTs, Brushes, Logos)</strong>
+              <div class="pd-head__actions">
+                <span class="pd-badge" id="assets-count-badge">0</span>
+                <button type="button" class="pd-btn pd-btn--primary pd-btn--sm" id="pick-asset-btn" data-i18n="pickFolder">+ Choose Folder</button>
+              </div>
+            </div>
+            <p class="pd-muted" data-i18n="assetsDesc">Authorize local folders containing .cube/.3dl LUTs, .abr brushes, .grd/.pat presets, or PNG/SVG logos for instant access in PhotoDew.</p>
+            <div class="pd-dir-input-row">
+              <input type="text" class="pd-input pd-dir-input" id="asset-dir-input" data-i18n-placeholder="assetsPlaceholder" placeholder="Enter a local assets folder, e.g. ~/DesignAssets" />
+              <button type="button" class="pd-btn pd-btn--sm" id="add-asset-btn" data-i18n="addDir">Add Folder</button>
+            </div>
+            <div class="pd-dir-feedback" id="asset-feedback" aria-live="polite"></div>
+            <div class="pd-dir-list" id="asset-dirs-list"></div>
+          </div>
+
+          <div class="pd-card">
+            <div class="pd-card__head">
+              <strong data-i18n="iccTitle">System ICC Color Profiles</strong>
+              <div class="pd-head__actions">
+                <span class="pd-badge" id="icc-count-badge">0</span>
+                <button type="button" class="pd-btn pd-btn--sm" id="rescan-icc-btn" data-i18n="rescan">Rescan</button>
+              </div>
+            </div>
+            <p class="pd-muted" data-i18n="iccDesc">Automatically scanned OS color profiles for soft proofing and CMYK/P3 export.</p>
+            <div class="pd-icc-list" id="icc-list"></div>
           </div>
         </section>
 

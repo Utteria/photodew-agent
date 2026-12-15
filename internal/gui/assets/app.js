@@ -21,6 +21,10 @@ let previewObserver = null;
 let downloadWatchUntil = 0;
 let dismissedDownloads = new Set();
 let activeDownloadItem = null;
+let studioLoaded = false;
+let currentWorkspaceRoots = [];
+let currentAssetDirs = [];
+let currentICCProfiles = [];
 
 const LOCALE_STORAGE_KEY = 'photodew.agent.locale';
 
@@ -79,6 +83,11 @@ function applyLocale(locale, syncBackend = false) {
   renderFonts(document.getElementById('font-search').value);
   populateCatalogSelects();
   if (catalogLoaded) renderCatalog();
+  if (studioLoaded) {
+    renderWorkspaceRoots(currentWorkspaceRoots);
+    renderAssetDirs(currentAssetDirs);
+    renderICCProfiles(currentICCProfiles);
+  }
 
   if (syncBackend) {
     try {
@@ -129,6 +138,9 @@ function setupTabs() {
       });
       if (target === 'catalog' && !catalogLoaded) {
         void loadCatalog(false);
+      }
+      if (target === 'studio') {
+        void loadStudio();
       }
     });
   });
@@ -288,6 +300,10 @@ async function loadStatus() {
     document.getElementById('agent-version').textContent = `v${data.agentVersion} · MIT`;
     document.getElementById('stat-endpoint').textContent = data.endpoint;
     document.getElementById('stat-fonts').textContent = String(data.fontCount);
+    const statIccEl = document.getElementById('stat-icc');
+    if (statIccEl) statIccEl.textContent = String(data.iccCount ?? 0);
+    const statStudioEl = document.getElementById('stat-studio');
+    if (statStudioEl) statStudioEl.textContent = String((data.workspaceCount ?? 0) + (data.assetCount ?? 0));
     document.getElementById('pairing-token').textContent = currentToken;
     document.getElementById('font-dirs-hint').textContent = (data.fontDirs || []).join(' · ');
 
@@ -1214,9 +1230,354 @@ function setupDragDropAndImport() {
 }
 
 setupDragDropAndImport();
+setupStudioTab();
 window.addEventListener('focus', () => void pollRecentDownloads(true));
 setTimeout(() => void pollRecentDownloads(true), 1200);
 setInterval(() => void pollRecentDownloads(false), 3000);
+
+// --- Color Profiles (ICC), Local Assets & Direct-Save Workspaces (Unlimited Rollback) ---
+
+function setFeedback(id, msg, isError = false) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = msg || '';
+  el.classList.toggle('is-error', Boolean(isError));
+}
+
+function renderWorkspaceRoots(roots = []) {
+  currentWorkspaceRoots = roots || [];
+  const listEl = document.getElementById('ws-dirs-list');
+  if (!listEl) return;
+  listEl.innerHTML = '';
+  if (currentWorkspaceRoots.length === 0) {
+    const p = document.createElement('p');
+    p.className = 'pd-muted';
+    p.textContent = t('noWorkspaces');
+    listEl.appendChild(p);
+    return;
+  }
+  for (const root of currentWorkspaceRoots) {
+    const row = document.createElement('div');
+    row.className = 'pd-dir-row';
+    row.dataset.rootId = root.rootId;
+    const pathEl = document.createElement('span');
+    pathEl.className = 'pd-dir-row__path pd-mono';
+    pathEl.textContent = root.path;
+    pathEl.title = root.path;
+    const actions = document.createElement('div');
+    actions.className = 'pd-head__actions';
+    const verBtn = document.createElement('button');
+    verBtn.type = 'button';
+    verBtn.className = 'pd-btn pd-btn--sm';
+    verBtn.textContent = t('wsViewVersions');
+    verBtn.addEventListener('click', () => void openWorkspaceFiles(root));
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'pd-btn pd-btn--sm pd-btn--ghost';
+    delBtn.textContent = t('removeDir');
+    delBtn.addEventListener('click', () => void removeWorkspaceDir(root.rootId));
+    actions.append(verBtn, delBtn);
+    row.append(pathEl, actions);
+    listEl.appendChild(row);
+  }
+}
+
+async function openWorkspaceFiles(root) {
+  const box = document.getElementById('ws-versions-box');
+  if (!box) return;
+  box.hidden = false;
+  box.innerHTML = '';
+  try {
+    const res = await fetch(`/api/workspace/files?rootId=${encodeURIComponent(root.rootId)}`);
+    const data = await res.json();
+    const files = data.files || [];
+    if (files.length === 0) {
+      const p = document.createElement('p');
+      p.className = 'pd-muted';
+      p.textContent = t('wsNoFiles');
+      box.appendChild(p);
+      return;
+    }
+    for (const file of files) {
+      const row = document.createElement('div');
+      row.className = 'pd-version-row';
+      const meta = document.createElement('span');
+      meta.className = 'pd-version-row__meta pd-mono';
+      meta.textContent = `${file.relPath} · ${t('wsVersionsCount', { count: file.versionCount || 0 })}`;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pd-btn pd-btn--sm';
+      btn.textContent = t('wsViewVersions');
+      btn.addEventListener('click', () => void showFileVersionHistory(root.rootId, file.relPath));
+      row.append(meta, btn);
+      box.appendChild(row);
+    }
+  } catch (err) {
+    setFeedback('ws-feedback', String(err.message || err), true);
+  }
+}
+
+async function showFileVersionHistory(rootID, relPath) {
+  const box = document.getElementById('ws-versions-box');
+  if (!box) return;
+  box.hidden = false;
+  box.innerHTML = '';
+  try {
+    const res = await fetch(
+      `/api/workspace/versions?rootId=${encodeURIComponent(rootID)}&relPath=${encodeURIComponent(relPath)}`,
+    );
+    const data = await res.json();
+    const versions = data.versions || [];
+    for (const v of versions) {
+      const row = document.createElement('div');
+      row.className = 'pd-version-row';
+      const meta = document.createElement('span');
+      meta.className = 'pd-version-row__meta pd-mono';
+      meta.textContent = `${v.savedAt.replace('T', ' ').slice(0, 19)} · ${v.kind}${v.label ? ` · ${v.label}` : ''} (${v.sizeBytes} B)`;
+      const restoreBtn = document.createElement('button');
+      restoreBtn.type = 'button';
+      restoreBtn.className = 'pd-btn pd-btn--sm pd-btn--primary';
+      restoreBtn.textContent = t('wsRestoreBtn');
+      restoreBtn.addEventListener('click', async () => {
+        restoreBtn.disabled = true;
+        try {
+          const r = await fetch('/api/workspace/restore', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ rootId: rootID, relPath, versionId: v.versionId }),
+          });
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          setFeedback('ws-feedback', t('wsRestored', { file: relPath }));
+          await showFileVersionHistory(rootID, relPath);
+        } catch (err) {
+          setFeedback('ws-feedback', String(err.message || err), true);
+          restoreBtn.disabled = false;
+        }
+      });
+      row.append(meta, restoreBtn);
+      box.appendChild(row);
+    }
+  } catch (err) {
+    setFeedback('ws-feedback', String(err.message || err), true);
+  }
+}
+
+async function addWorkspaceDir(path) {
+  const trimmed = (path || '').trim();
+  if (!trimmed) {
+    setFeedback('ws-feedback', t('errEmptyPath'), true);
+    return;
+  }
+  try {
+    const res = await fetch('/api/workspace-dirs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: trimmed }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    document.getElementById('ws-dir-input').value = '';
+    renderWorkspaceRoots(data.roots || []);
+    setFeedback('ws-feedback', '');
+    void loadStatus();
+  } catch (err) {
+    setFeedback('ws-feedback', t('errAddDir', { err: err.message || String(err) }), true);
+  }
+}
+
+async function removeWorkspaceDir(rootID) {
+  try {
+    const res = await fetch('/api/workspace-dirs', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rootId: rootID }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    renderWorkspaceRoots(data.roots || []);
+    const box = document.getElementById('ws-versions-box');
+    if (box) box.hidden = true;
+    void loadStatus();
+  } catch (err) {
+    setFeedback('ws-feedback', t('errRemoveDir', { err: err.message || String(err) }), true);
+  }
+}
+
+function renderAssetDirs(dirs = []) {
+  currentAssetDirs = dirs || [];
+  const listEl = document.getElementById('asset-dirs-list');
+  if (!listEl) return;
+  listEl.innerHTML = '';
+  if (currentAssetDirs.length === 0) {
+    const p = document.createElement('p');
+    p.className = 'pd-muted';
+    p.textContent = t('noAssetDirs');
+    listEl.appendChild(p);
+    return;
+  }
+  for (const dir of currentAssetDirs) {
+    const row = document.createElement('div');
+    row.className = 'pd-dir-row';
+    const pathEl = document.createElement('span');
+    pathEl.className = 'pd-dir-row__path pd-mono';
+    pathEl.textContent = dir;
+    pathEl.title = dir;
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'pd-btn pd-btn--sm pd-btn--ghost';
+    delBtn.textContent = t('removeDir');
+    delBtn.addEventListener('click', () => void removeAssetDir(dir));
+    row.append(pathEl, delBtn);
+    listEl.appendChild(row);
+  }
+}
+
+async function addAssetDir(path) {
+  const trimmed = (path || '').trim();
+  if (!trimmed) {
+    setFeedback('asset-feedback', t('errEmptyPath'), true);
+    return;
+  }
+  try {
+    const res = await fetch('/api/asset-dirs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: trimmed }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    document.getElementById('asset-dir-input').value = '';
+    renderAssetDirs(data.dirs || []);
+    document.getElementById('assets-count-badge').textContent = String(data.assetCount ?? 0);
+    setFeedback('asset-feedback', t('assetsScanned', { count: data.assetCount ?? 0 }));
+    void loadStatus();
+  } catch (err) {
+    setFeedback('asset-feedback', t('errAddDir', { err: err.message || String(err) }), true);
+  }
+}
+
+async function removeAssetDir(path) {
+  try {
+    const res = await fetch('/api/asset-dirs', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    renderAssetDirs(data.dirs || []);
+    document.getElementById('assets-count-badge').textContent = String(data.assetCount ?? 0);
+    setFeedback('asset-feedback', '');
+    void loadStatus();
+  } catch (err) {
+    setFeedback('asset-feedback', t('errRemoveDir', { err: err.message || String(err) }), true);
+  }
+}
+
+function renderICCProfiles(profiles = []) {
+  currentICCProfiles = profiles || [];
+  const badge = document.getElementById('icc-count-badge');
+  if (badge) badge.textContent = String(currentICCProfiles.length);
+  const listEl = document.getElementById('icc-list');
+  if (!listEl) return;
+  listEl.innerHTML = '';
+  for (const p of currentICCProfiles.slice(0, 80)) {
+    const row = document.createElement('div');
+    row.className = 'pd-icc-row';
+    const name = document.createElement('span');
+    name.className = 'pd-icc-row__name';
+    name.textContent = p.name;
+    name.title = p.name;
+    const tags = document.createElement('div');
+    tags.className = 'pd-icc-row__tags';
+    const cs = document.createElement('span');
+    cs.className = 'pd-catalog-tag pd-catalog-tag--license';
+    cs.textContent = p.colorSpace || 'RGB';
+    const dc = document.createElement('span');
+    dc.className = 'pd-catalog-tag';
+    dc.textContent = p.deviceClass || 'profile';
+    tags.append(cs, dc);
+    row.append(name, tags);
+    listEl.appendChild(row);
+  }
+}
+
+async function loadStudio(refreshICC = false) {
+  try {
+    const [wsRes, astRes, iccRes] = await Promise.all([
+      fetch('/api/workspace-dirs'),
+      fetch('/api/assets'),
+      fetch('/api/icc', { method: refreshICC ? 'POST' : 'GET' }),
+    ]);
+    if (wsRes.ok) {
+      const wsData = await wsRes.json();
+      renderWorkspaceRoots(wsData.roots || []);
+    }
+    if (astRes.ok) {
+      const astData = await astRes.json();
+      renderAssetDirs(astData.dirs || []);
+      document.getElementById('assets-count-badge').textContent = String((astData.assets || []).length);
+    }
+    if (iccRes.ok) {
+      const iccData = await iccRes.json();
+      renderICCProfiles(iccData.profiles || []);
+    }
+    studioLoaded = true;
+  } catch {
+    // ignore transient errors
+  }
+}
+
+function setupStudioTab() {
+  document.getElementById('add-ws-btn')?.addEventListener('click', () => {
+    void addWorkspaceDir(document.getElementById('ws-dir-input').value);
+  });
+  document.getElementById('ws-dir-input')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void addWorkspaceDir(e.target.value);
+    }
+  });
+  document.getElementById('pick-ws-btn')?.addEventListener('click', async () => {
+    try {
+      const res = await fetch('/api/workspace-dirs/pick', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      if (!data.cancelled) {
+        renderWorkspaceRoots(data.roots || []);
+        void loadStatus();
+      }
+    } catch (err) {
+      setFeedback('ws-feedback', t('errPickDir', { err: err.message || String(err) }), true);
+    }
+  });
+
+  document.getElementById('add-asset-btn')?.addEventListener('click', () => {
+    void addAssetDir(document.getElementById('asset-dir-input').value);
+  });
+  document.getElementById('asset-dir-input')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void addAssetDir(e.target.value);
+    }
+  });
+  document.getElementById('pick-asset-btn')?.addEventListener('click', async () => {
+    try {
+      const res = await fetch('/api/asset-dirs/pick', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      if (!data.cancelled) {
+        renderAssetDirs(data.dirs || []);
+        document.getElementById('assets-count-badge').textContent = String(data.assetCount ?? 0);
+        void loadStatus();
+      }
+    } catch (err) {
+      setFeedback('asset-feedback', t('errPickDir', { err: err.message || String(err) }), true);
+    }
+  });
+
+  document.getElementById('rescan-icc-btn')?.addEventListener('click', () => void loadStudio(true));
+}
 document.getElementById('catalog-size-slider')?.addEventListener('input', (e) => {
   const val = e.target.value;
   document.getElementById('catalog-size-val').textContent = `${val}px`;
