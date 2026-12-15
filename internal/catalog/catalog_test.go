@@ -2,12 +2,15 @@
 package catalog
 
 import (
+	"archive/zip"
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestPickInstallWeightsAndSafeID(t *testing.T) {
@@ -81,5 +84,43 @@ func TestInstallRollbackOnCorruptBinaryAndPruneDeleted(t *testing.T) {
 	m2.loadInstalled()
 	if len(m2.InstalledIDs()) != 0 {
 		t.Fatalf("expected ghost record pruned, got %v", m2.InstalledIDs())
+	}
+}
+
+func TestImportValidationAndRecentDownloads(t *testing.T) {
+	root := t.TempDir()
+	m := &Manager{
+		installRoot: filepath.Join(root, "fonts"),
+		installed:   make(map[string]InstalledRecord),
+	}
+
+	// Unsupported extension
+	if _, err := m.ImportFontBytes("malware.exe", []byte("MZ")); err == nil {
+		t.Fatal("expected error for unsupported extension")
+	}
+
+	// Corrupt TTF
+	if _, err := m.ImportFontBytes("broken.ttf", []byte("not-sfnt")); err == nil {
+		t.Fatal("expected error for invalid TTF bytes")
+	}
+
+	// Zip with traversal entry and no valid fonts
+	var zipBuf bytes.Buffer
+	zw := zip.NewWriter(&zipBuf)
+	fw, _ := zw.Create("../escape.ttf")
+	_, _ = fw.Write([]byte("not-sfnt"))
+	_ = zw.Close()
+	if _, err := m.ImportFontBytes("evil.zip", zipBuf.Bytes()); err == nil {
+		t.Fatal("expected error for zip-slip / empty valid fonts archive")
+	}
+
+	// Recent downloads scanner
+	dlDir := filepath.Join(root, "Downloads")
+	_ = os.MkdirAll(dlDir, 0o755)
+	_ = os.WriteFile(filepath.Join(dlDir, "NewFont.zip"), []byte("zipdata"), 0o644)
+	_ = os.WriteFile(filepath.Join(dlDir, "notes.txt"), []byte("ignore"), 0o644)
+	items := RecentDownloadedFonts(dlDir, 5*time.Minute)
+	if len(items) != 1 || items[0].Name != "NewFont.zip" {
+		t.Fatalf("expected [NewFont.zip], got %+v", items)
 	}
 }

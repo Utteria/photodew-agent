@@ -5,6 +5,7 @@ let currentCustomDirs = [];
 let currentAuditLogs = [];
 let currentLocale = 'en';
 let catalogFonts = [];
+let officialFonts = [];
 let catalogMirrorBase = 'https://fonts.photodew.com';
 let catalogInstalledSet = new Set();
 let catalogLoaded = false;
@@ -14,6 +15,9 @@ let catalogScriptUserChosen = false;
 let catalogRenderSeq = 0;
 const loadedPreviewFaces = new Map();
 let previewObserver = null;
+let downloadWatchUntil = 0;
+let dismissedDownloads = new Set();
+let activeDownloadItem = null;
 
 const LOCALE_STORAGE_KEY = 'photodew.agent.locale';
 
@@ -466,8 +470,24 @@ function defaultScriptForLocale(locale) {
 }
 
 function populateCatalogSelects() {
+  const sourceEl = document.getElementById('catalog-source-select');
   const scriptEl = document.getElementById('catalog-script-select');
   const catEl = document.getElementById('catalog-cat-select');
+  if (sourceEl) {
+    const prev = sourceEl.value;
+    sourceEl.innerHTML = '';
+    for (const s of [
+      { id: 'all', key: 'sourceAll' },
+      { id: 'direct', key: 'sourceDirect' },
+      { id: 'official', key: 'sourceOfficial' },
+    ]) {
+      const opt = document.createElement('option');
+      opt.value = s.id;
+      opt.textContent = t(s.key);
+      sourceEl.appendChild(opt);
+    }
+    if (prev) sourceEl.value = prev;
+  }
   if (scriptEl) {
     const prev = scriptEl.value;
     scriptEl.innerHTML = '';
@@ -547,28 +567,57 @@ async function ensurePreviewFaceLoaded(font, sampleText) {
   }
 }
 
+function isOfficialFontInstalledLocally(font) {
+  const targets = (font.matchFamilies || [font.family]).map((s) => s.toLowerCase());
+  return allFonts.some((local) => {
+    const fam = (local.family || '').toLowerCase();
+    return targets.some((tName) => fam === tName || fam.startsWith(`${tName} `));
+  });
+}
+
 function getFilteredCatalog() {
   const q = (document.getElementById('catalog-search')?.value || '').trim().toLowerCase();
+  const source = document.getElementById('catalog-source-select')?.value || 'all';
   const script = document.getElementById('catalog-script-select')?.value || 'all';
   const cat = document.getElementById('catalog-cat-select')?.value || 'all';
   const onlyVar = Boolean(document.getElementById('catalog-only-variable')?.checked);
   const onlyInst = Boolean(document.getElementById('catalog-only-installed')?.checked);
 
-  return catalogFonts.filter((f) => {
+  const combined = [];
+  if (source === 'all' || source === 'official') {
+    for (const o of officialFonts) {
+      combined.push({ ...o, _isOfficial: true });
+    }
+  }
+  if (source === 'all' || source === 'direct') {
+    for (const f of catalogFonts) {
+      combined.push(f);
+    }
+  }
+
+  return combined.filter((f) => {
     if (script !== 'all' && !(f.scripts || []).includes(script)) return false;
     if (cat !== 'all' && f.category !== cat) return false;
     if (onlyVar && !f.variable) return false;
-    if (onlyInst && !catalogInstalledSet.has(f.id)) return false;
-    if (q && !f.family.toLowerCase().includes(q) && !f.id.includes(q)) return false;
+    if (onlyInst) {
+      const inst = f._isOfficial ? isOfficialFontInstalledLocally(f) : catalogInstalledSet.has(f.id);
+      if (!inst) return false;
+    }
+    if (q) {
+      const haystack = `${f.family} ${f.id} ${f.foundry || ''}`.toLowerCase();
+      if (!haystack.includes(q)) return false;
+    }
     return true;
   });
 }
 
 function createCatalogCard(font, sampleText, fontSize) {
-  const installed = catalogInstalledSet.has(font.id);
+  const isOfficial = Boolean(font._isOfficial);
+  const installed = isOfficial ? isOfficialFontInstalledLocally(font) : catalogInstalledSet.has(font.id);
   const card = document.createElement('article');
   card.className = 'pd-catalog-card';
   card.dataset.fontId = font.id;
+  if (isOfficial) card.dataset.official = '1';
 
   const head = document.createElement('div');
   head.className = 'pd-catalog-card__head';
@@ -579,39 +628,76 @@ function createCatalogCard(font, sampleText, fontSize) {
   title.className = 'pd-catalog-card__title';
   title.textContent = font.family;
   const lic = document.createElement('span');
-  lic.className = 'pd-catalog-tag pd-catalog-tag--license';
+  lic.className = isOfficial ? 'pd-catalog-tag pd-catalog-tag--official' : 'pd-catalog-tag pd-catalog-tag--license';
   lic.textContent = font.license;
   const wTag = document.createElement('span');
   wTag.className = 'pd-catalog-tag';
   wTag.textContent = `${(font.weights || [400]).length}w`;
   meta.append(title, lic, wTag);
+  if (isOfficial && font.foundry) {
+    const fTag = document.createElement('span');
+    fTag.className = 'pd-catalog-tag';
+    fTag.textContent = font.foundry;
+    meta.appendChild(fTag);
+  }
   if (font.variable) {
     const vTag = document.createElement('span');
     vTag.className = 'pd-catalog-tag';
     vTag.textContent = 'Variable';
     meta.appendChild(vTag);
   }
+  if (isOfficial && installed) {
+    const iTag = document.createElement('span');
+    iTag.className = 'pd-catalog-tag pd-catalog-tag--installed';
+    iTag.textContent = t('installedBadge');
+    meta.appendChild(iTag);
+  }
 
   const actionBtn = document.createElement('button');
   actionBtn.type = 'button';
-  actionBtn.className = installed ? 'pd-btn pd-btn--sm' : 'pd-btn pd-btn--primary pd-btn--sm';
-  actionBtn.textContent = installed ? t('uninstallBtn') : t('installBtn');
-  actionBtn.addEventListener('click', () => {
-    if (catalogInstalledSet.has(font.id)) {
-      void uninstallCatalogFont(font, actionBtn);
-    } else {
-      void installCatalogFont(font, actionBtn);
-    }
-  });
+  if (isOfficial) {
+    actionBtn.className = 'pd-btn pd-btn--sm';
+    actionBtn.textContent = t('officialDownloadBtn');
+    actionBtn.addEventListener('click', () => {
+      void openOfficialFontSite(font);
+    });
+  } else {
+    actionBtn.className = installed ? 'pd-btn pd-btn--sm' : 'pd-btn pd-btn--primary pd-btn--sm';
+    actionBtn.textContent = installed ? t('uninstallBtn') : t('installBtn');
+    actionBtn.addEventListener('click', () => {
+      if (catalogInstalledSet.has(font.id)) {
+        void uninstallCatalogFont(font, actionBtn);
+      } else {
+        void installCatalogFont(font, actionBtn);
+      }
+    });
+  }
 
   head.append(meta, actionBtn);
 
-  const preview = document.createElement('div');
-  preview.className = 'pd-catalog-card__preview';
-  preview.style.fontSize = `${fontSize}px`;
-  preview.textContent = sampleText;
+  if (isOfficial && !installed) {
+    const box = document.createElement('div');
+    box.className = 'pd-catalog-card__official-preview';
+    const sample = document.createElement('div');
+    sample.className = 'pd-catalog-card__official-sample';
+    sample.style.fontSize = `${Math.min(fontSize, 32)}px`;
+    sample.textContent = `${font.family} · ${sampleText}`;
+    const note = document.createElement('div');
+    note.className = 'pd-catalog-card__official-note';
+    note.textContent = font.specimenNote || '';
+    box.append(sample, note);
+    card.append(head, box);
+  } else {
+    const preview = document.createElement('div');
+    preview.className = 'pd-catalog-card__preview';
+    preview.style.fontSize = `${fontSize}px`;
+    if (isOfficial && installed) {
+      preview.style.fontFamily = `"${font.family}", sans-serif`;
+    }
+    preview.textContent = sampleText;
+    card.append(head, preview);
+  }
 
-  card.append(head, preview);
   return card;
 }
 
@@ -678,7 +764,7 @@ function renderCatalog(appendFrom = 0) {
   for (const font of slice) {
     const card = createCatalogCard(font, sampleText, fontSize);
     listEl.appendChild(card);
-    if (previewObserver) previewObserver.observe(card);
+    if (previewObserver && !font._isOfficial) previewObserver.observe(card);
   }
 
   updateLoadMoreButton(Math.min(catalogLimit, filtered.length), filtered.length);
@@ -693,6 +779,7 @@ async function loadCatalog(force = false) {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
     catalogFonts = data.fonts || [];
+    officialFonts = data.officialFonts || [];
     catalogMirrorBase = data.mirrorBase || 'https://fonts.photodew.com';
     catalogInstalledSet = new Set(data.installedIds || []);
     catalogLoaded = true;
@@ -790,12 +877,186 @@ document.getElementById('catalog-script-select')?.addEventListener('change', () 
   catalogLimit = 30;
   if (catalogLoaded) renderCatalog();
 });
-['catalog-cat-select', 'catalog-only-variable', 'catalog-only-installed'].forEach((id) => {
+['catalog-source-select', 'catalog-cat-select', 'catalog-only-variable', 'catalog-only-installed'].forEach((id) => {
   document.getElementById(id)?.addEventListener('change', () => {
     catalogLimit = 30;
     if (catalogLoaded) renderCatalog();
   });
 });
+
+// --- Official Font Download Watch & Local Drag-and-Drop / File Import ---
+
+async function openOfficialFontSite(font) {
+  downloadWatchUntil = Date.now() + 3 * 60 * 1000;
+  try {
+    await fetch('/api/open-url', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: font.officialUrl }),
+    });
+  } catch {
+    // ignore
+  }
+  void pollRecentDownloads();
+}
+
+function showDownloadBanner(item) {
+  activeDownloadItem = item;
+  const banner = document.getElementById('download-banner');
+  const titleEl = document.getElementById('download-banner-title');
+  const subEl = document.getElementById('download-banner-sub');
+  if (!banner || !titleEl || !subEl) return;
+  titleEl.textContent = t('downloadDetectedTitle', { name: item.name });
+  subEl.textContent = t('downloadDetectedSub');
+  banner.hidden = false;
+}
+
+function hideDownloadBanner() {
+  activeDownloadItem = null;
+  const banner = document.getElementById('download-banner');
+  if (banner) banner.hidden = true;
+}
+
+async function pollRecentDownloads() {
+  if (Date.now() > downloadWatchUntil) return;
+  try {
+    const res = await fetch('/api/downloads/recent');
+    if (!res.ok) return;
+    const data = await res.json();
+    const items = data.items || [];
+    const next = items.find((it) => !dismissedDownloads.has(it.path));
+    if (next && (!activeDownloadItem || activeDownloadItem.path !== next.path)) {
+      showDownloadBanner(next);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+async function importFontFiles(fileList) {
+  const files = Array.from(fileList || []);
+  if (files.length === 0) return;
+  setCatalogFeedback(t('importingFonts'));
+  setDirFeedback(t('importingFonts'));
+
+  let totalFiles = 0;
+  const allFamilies = new Set();
+  try {
+    for (const file of files) {
+      const form = new FormData();
+      form.append('file', file, file.name);
+      const res = await fetch('/api/fonts/import', { method: 'POST', body: form });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      totalFiles += (data.imported?.installedFiles || []).length;
+      for (const fam of data.imported?.families || []) allFamilies.add(fam);
+      allFonts = data.fonts || allFonts;
+      document.getElementById('stat-fonts').textContent = String(data.fontCount ?? allFonts.length);
+    }
+    renderFonts(document.getElementById('font-search').value);
+    if (catalogLoaded) renderCatalog();
+    const msg = t('importSuccess', { count: totalFiles, families: [...allFamilies].join(', ') || 'OK' });
+    setCatalogFeedback(msg);
+    setDirFeedback(msg);
+  } catch (err) {
+    const errMsg = t('importError', { err: err.message || String(err) });
+    setCatalogFeedback(errMsg, true);
+    setDirFeedback(errMsg, true);
+  }
+}
+
+async function importFromDownloadsBanner() {
+  if (!activeDownloadItem) return;
+  const target = activeDownloadItem;
+  const btn = document.getElementById('download-banner-install');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = t('installingBtn');
+  }
+  try {
+    const res = await fetch('/api/downloads/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: target.path }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    dismissedDownloads.add(target.path);
+    hideDownloadBanner();
+    allFonts = data.fonts || allFonts;
+    document.getElementById('stat-fonts').textContent = String(data.fontCount ?? allFonts.length);
+    renderFonts(document.getElementById('font-search').value);
+    if (catalogLoaded) renderCatalog();
+    const msg = t('importSuccess', {
+      count: (data.imported?.installedFiles || []).length,
+      families: (data.imported?.families || []).join(', ') || target.name,
+    });
+    setCatalogFeedback(msg);
+    setDirFeedback(msg);
+  } catch (err) {
+    const errMsg = t('importError', { err: err.message || String(err) });
+    setCatalogFeedback(errMsg, true);
+    setDirFeedback(errMsg, true);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = t('installBtn');
+    }
+  }
+}
+
+function setupDragDropAndImport() {
+  const fileInput = document.getElementById('font-import-input');
+  const overlay = document.getElementById('drop-overlay');
+  let dragDepth = 0;
+
+  ['import-font-btn-local', 'import-font-btn-catalog'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('click', () => {
+      if (fileInput) {
+        fileInput.value = '';
+        fileInput.click();
+      }
+    });
+  });
+
+  fileInput?.addEventListener('change', (e) => {
+    void importFontFiles(e.target.files);
+  });
+
+  window.addEventListener('dragenter', (e) => {
+    if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes('Files')) return;
+    e.preventDefault();
+    dragDepth += 1;
+    if (overlay) overlay.hidden = false;
+  });
+  window.addEventListener('dragover', (e) => {
+    if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes('Files')) return;
+    e.preventDefault();
+  });
+  window.addEventListener('dragleave', () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0 && overlay) overlay.hidden = true;
+  });
+  window.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dragDepth = 0;
+    if (overlay) overlay.hidden = true;
+    if (e.dataTransfer?.files?.length) {
+      void importFontFiles(e.dataTransfer.files);
+    }
+  });
+
+  document.getElementById('download-banner-install')?.addEventListener('click', () => {
+    void importFromDownloadsBanner();
+  });
+  document.getElementById('download-banner-dismiss')?.addEventListener('click', () => {
+    if (activeDownloadItem) dismissedDownloads.add(activeDownloadItem.path);
+    hideDownloadBanner();
+  });
+}
+
+setupDragDropAndImport();
+setInterval(() => void pollRecentDownloads(), 3000);
 document.getElementById('catalog-size-slider')?.addEventListener('input', (e) => {
   const val = e.target.value;
   document.getElementById('catalog-size-val').textContent = `${val}px`;

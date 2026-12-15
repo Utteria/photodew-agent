@@ -74,7 +74,10 @@
               <h1 data-i18n="fontsTitle">Local Font Library</h1>
               <p id="font-dirs-hint" data-i18n="fontsHintDefault">Scanned operating system and custom font directories</p>
             </div>
-            <button type="button" class="pd-btn" id="rescan-fonts-btn" data-i18n="rescan">Rescan</button>
+            <div class="pd-head__actions">
+              <button type="button" class="pd-btn pd-btn--primary pd-btn--sm" id="import-font-btn-local" data-i18n="importFontPkg">Import Font / ZIP</button>
+              <button type="button" class="pd-btn pd-btn--sm" id="rescan-fonts-btn" data-i18n="rescan">Rescan</button>
+            </div>
           </header>
 
           <div class="pd-card">
@@ -112,7 +115,10 @@
               <h1 data-i18n="catalogTitle">Global Free Commercial Fonts</h1>
               <p data-i18n="catalogDesc">1,995+ open-source fonts (SIL OFL / Apache 2.0 / MIT) accelerated globally via fonts.photodew.com. Install to your OS in one click.</p>
             </div>
-            <span class="pd-badge" id="catalog-count-badge">0</span>
+            <div class="pd-head__actions">
+              <button type="button" class="pd-btn pd-btn--sm" id="import-font-btn-catalog" data-i18n="importFontPkg">Import Font / ZIP</button>
+              <span class="pd-badge" id="catalog-count-badge">0</span>
+            </div>
           </header>
 
           <div class="pd-card pd-tester-card">
@@ -137,6 +143,7 @@
                 data-i18n-placeholder="catalogSearchPlaceholder"
                 placeholder="Search 1,995+ fonts by name…"
               />
+              <select class="pd-select pd-filter-select" id="catalog-source-select" aria-label="Source"></select>
               <select class="pd-select pd-filter-select" id="catalog-script-select" aria-label="Writing System"></select>
               <select class="pd-select pd-filter-select" id="catalog-cat-select" aria-label="Category"></select>
               <label class="pd-check-pill">
@@ -169,6 +176,27 @@
         </section>
       </main>
     </div>
+
+    <input type="file" id="font-import-input" accept=".ttf,.otf,.zip" multiple hidden />
+
+    <div class="pd-drop-overlay" id="drop-overlay" hidden>
+      <div class="pd-drop-overlay__box">
+        <strong data-i18n="dropTitle">Drop .ttf, .otf, or .zip to install</strong>
+        <p class="pd-muted" data-i18n="dropDesc">Fonts are validated locally and installed to your OS font folder — 0 bytes uploaded.</p>
+      </div>
+    </div>
+
+    <div class="pd-download-banner" id="download-banner" hidden role="status" aria-live="polite">
+      <div class="pd-download-banner__text">
+        <strong id="download-banner-title"></strong>
+        <span class="pd-muted" id="download-banner-sub"></span>
+      </div>
+      <div class="pd-download-banner__actions">
+        <button type="button" class="pd-btn pd-btn--primary pd-btn--sm" id="download-banner-install" data-i18n="installBtn">Install</button>
+        <button type="button" class="pd-btn pd-btn--ghost pd-btn--sm" id="download-banner-dismiss" data-i18n="dismissBtn">Dismiss</button>
+      </div>
+    </div>
+
     <script src="i18n.js"></script>
     <script src="app.js"></script>
   </body>

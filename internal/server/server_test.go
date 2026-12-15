@@ -120,4 +120,22 @@ func TestLocalDashboardAPIIsolation(t *testing.T) {
 			t.Fatalf("expected 200 for /api/status from %q, got %d", allowed, rec.Code)
 		}
 	}
+
+	// /api/open-url must reject non-https URLs
+	for _, bad := range []string{"javascript:alert(1)", "file:///etc/passwd", "http://example.com"} {
+		req := httptest.NewRequest(http.MethodPost, "/api/open-url", strings.NewReader(`{"url":"`+bad+`"}`))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for /api/open-url %q, got %d", bad, rec.Code)
+		}
+	}
+
+	// /api/downloads/import must reject paths outside ~/Downloads
+	req := httptest.NewRequest(http.MethodPost, "/api/downloads/import", strings.NewReader(`{"path":"/etc/passwd"}`))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for path outside Downloads, got %d", rec.Code)
+	}
 }

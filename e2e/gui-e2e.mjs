@@ -27,9 +27,10 @@ if (!BIN || !fs.existsSync(BIN)) {
 // Isolate HOME / XDG_CONFIG_HOME so font installs & config writes never touch the host user's dirs.
 const sandboxRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'photodew-agent-e2e-'));
 const sandboxHome = path.join(sandboxRoot, 'home');
+const sandboxDownloads = path.join(sandboxHome, 'Downloads');
 const sandboxConfig = path.join(sandboxRoot, 'config');
 const customFontDir = path.join(sandboxRoot, 'custom-fonts');
-fs.mkdirSync(sandboxHome, { recursive: true });
+fs.mkdirSync(sandboxDownloads, { recursive: true });
 fs.mkdirSync(sandboxConfig, { recursive: true });
 fs.mkdirSync(customFontDir, { recursive: true });
 
@@ -141,7 +142,8 @@ async function run() {
     await page.click('button[data-tab="catalog"]');
     await page.waitForSelector('#catalog-list .pd-catalog-card', { timeout: 20000 });
 
-    // Switch to All Scripts so there are > 30 fonts
+    // Switch to Direct (One-Click) + All Scripts so there are > 30 open-source fonts
+    await page.selectOption('#catalog-source-select', 'direct');
     await page.selectOption('#catalog-script-select', 'all');
     await page.waitForFunction(() => document.querySelectorAll('#catalog-list .pd-catalog-card').length === 30);
     assert.equal(await page.locator('#catalog-load-more').isVisible(), true, 'Load More must be visible for 1,995+ fonts');
@@ -202,6 +204,36 @@ async function run() {
       await page.waitForFunction(() => !document.querySelector('#catalog-list .pd-catalog-card[data-font-id="buda"]'));
       await page.uncheck('#catalog-only-installed');
       console.log('[PASS] 5. Free Fonts Install -> Installed Filter -> Uninstall full lifecycle');
+
+      // 6. Tier-2 Official Commercial Fonts + Downloads auto-detect banner + File input import
+      await page.selectOption('#catalog-source-select', 'official');
+      await page.selectOption('#catalog-script-select', 'all');
+      await page.waitForSelector('#catalog-list .pd-catalog-card[data-official="1"]');
+      const officialCount = await page.locator('#catalog-list .pd-catalog-card[data-official="1"]').count();
+      assert(officialCount >= 5, `Expected >= 5 curated official fonts, got ${officialCount}`);
+
+      // Download a real small TTF from mirror into sandbox ~/Downloads to simulate user downloading from official site
+      const ttfRes = await fetch('https://fonts.photodew.com/download/buda/300.ttf?family=Buda');
+      assert.equal(ttfRes.status, 200);
+      const ttfBuf = Buffer.from(await ttfRes.arrayBuffer());
+      const dlFontPath = path.join(sandboxDownloads, 'OfficialSample-Regular.ttf');
+      fs.writeFileSync(dlFontPath, ttfBuf);
+
+      // Click "Official Site ↗" -> triggers Downloads watch -> banner appears -> click Install
+      await page.click('#catalog-list .pd-catalog-card[data-official="1"] button');
+      await page.waitForSelector('#download-banner:not([hidden])', { timeout: 10000 });
+      await page.click('#download-banner-install');
+      await page.locator('#download-banner').waitFor({ state: 'hidden', timeout: 10000 });
+
+      // Also verify direct file input import (.ttf)
+      const importFilePath = path.join(sandboxRoot, 'DragDropSample.ttf');
+      fs.writeFileSync(importFilePath, ttfBuf);
+      await page.setInputFiles('#font-import-input', importFilePath);
+      await page.waitForFunction(() => {
+        const fb = document.getElementById('catalog-feedback')?.textContent || '';
+        return fb.length > 0 && !document.getElementById('catalog-feedback')?.classList.contains('is-error');
+      }, { timeout: 10000 });
+      console.log(`[PASS] 6. Official Fonts (${officialCount}) + Downloads auto-detect banner + Drag/File import`);
     }
 
     // 6. Audit Log & XSS safety + Local API Origin isolation

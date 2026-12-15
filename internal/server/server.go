@@ -6,8 +6,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -18,7 +22,7 @@ import (
 )
 
 const (
-	AgentVersion    = "0.3.2"
+	AgentVersion    = "0.4.0"
 	ProtocolVersion = 1
 )
 
@@ -373,6 +377,124 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})
 
+	mux.HandleFunc("/api/open-url", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyLocalGUIOnly(w, r) {
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var body struct {
+			URL string `json:"url"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+			return
+		}
+		parsed, err := url.Parse(strings.TrimSpace(body.URL))
+		if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "only https URLs are allowed"})
+			return
+		}
+		s.mu.RLock()
+		openURL := s.OpenURL
+		s.mu.RUnlock()
+		if openURL != nil {
+			openURL(parsed.String())
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "url": parsed.String()})
+	})
+
+	mux.HandleFunc("/api/fonts/import", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyLocalGUIOnly(w, r) {
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 128<<20)
+		if err := r.ParseMultipartForm(32 << 20); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid multipart upload"})
+			return
+		}
+		file, header, err := r.FormFile("file")
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "missing font file"})
+			return
+		}
+		defer file.Close()
+		data, err := io.ReadAll(io.LimitReader(file, 121<<20))
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "failed to read uploaded file"})
+			return
+		}
+		res, err := s.Catalog.ImportFontBytes(header.Filename, data)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		fontCount := s.Fonts.Refresh()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"imported":  res,
+			"fontCount": fontCount,
+			"fonts":     s.Fonts.List(),
+		})
+	})
+
+	mux.HandleFunc("/api/downloads/recent", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyLocalGUIOnly(w, r) {
+			return
+		}
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		items := catalog.RecentDownloadedFonts("", 10*time.Minute)
+		writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	})
+
+	mux.HandleFunc("/api/downloads/import", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyLocalGUIOnly(w, r) {
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var body struct {
+			Path string `json:"path"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14)).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+			return
+		}
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "cannot resolve home directory"})
+			return
+		}
+		downloadsDir := filepath.Clean(filepath.Join(home, "Downloads"))
+		target := filepath.Clean(strings.TrimSpace(body.Path))
+		rel, relErr := filepath.Rel(downloadsDir, target)
+		if relErr != nil || rel == "." || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "path must be inside Downloads directory"})
+			return
+		}
+		res, err := s.Catalog.ImportLocalFile(target)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		fontCount := s.Fonts.Refresh()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"imported":  res,
+			"fontCount": fontCount,
+			"fonts":     s.Fonts.List(),
+		})
+	})
+
 	mux.HandleFunc("/api/locale", func(w http.ResponseWriter, r *http.Request) {
 		if !s.applyLocalGUIOnly(w, r) {
 			return
@@ -418,10 +540,11 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"total":        cat.Total,
-			"mirrorBase":   cat.MirrorBase,
-			"fonts":        cat.Fonts,
-			"installedIds": s.Catalog.InstalledIDs(),
+			"total":         cat.Total,
+			"mirrorBase":    cat.MirrorBase,
+			"fonts":         cat.Fonts,
+			"officialFonts": catalog.CuratedOfficialFonts(),
+			"installedIds":  s.Catalog.InstalledIDs(),
 		})
 	})
 
