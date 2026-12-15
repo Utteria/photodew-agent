@@ -69,24 +69,42 @@
         <section class="pd-panel" id="tab-fonts">
           <header class="pd-head pd-head--row">
             <div>
-              <h1>本机系统字体</h1>
-              <p id="font-dirs-hint">已扫描操作系统字体目录</p>
+              <h1>本机字体库</h1>
+              <p id="font-dirs-hint">已扫描操作系统字体目录与自定义字体目录</p>
             </div>
             <button type="button" class="pd-btn" id="rescan-fonts-btn">重新扫描</button>
           </header>
+
+          <div class="pd-card">
+            <div class="pd-card__head">
+              <strong>自定义字体目录</strong>
+              <button type="button" class="pd-btn pd-btn--primary pd-btn--sm" id="pick-dir-btn">
+                + 选择本地文件夹
+              </button>
+            </div>
+            <p class="pd-muted">除操作系统默认字体目录外，你还可以添加任意本地文件夹，Agent 会自动递归扫描其中的 TTF / OTF / WOFF2 字体。</p>
+            <div class="pd-dir-input-row">
+              <input
+                type="text"
+                class="pd-input pd-dir-input"
+                id="custom-dir-input"
+                placeholder="或直接输入本地文件夹路径，例如 ~/Fonts 或 /Users/name/MyFonts"
+              />
+              <button type="button" class="pd-btn pd-btn--sm" id="add-dir-btn">添加目录</button>
+            </div>
+            <div class="pd-dir-feedback" id="dir-feedback" aria-live="polite"></div>
+            <div class="pd-dir-list" id="custom-dirs-list"></div>
+          </div>
+
           <input type="search" class="pd-input" id="font-search" placeholder="搜索本机字体名称…" />
           <div class="pd-font-list" id="font-list"></div>
         </section>
 
         <section class="pd-panel" id="tab-security">
           <header class="pd-head">
-            <h1>安全白名单与访问审计</h1>
-            <p>仅允许以下受信任域名连接本机回环端口，所有跨源请求均可实时审计。</p>
+            <h1>访问审计</h1>
+            <p>所有来自 PhotoDew 的本地字体请求均可在此实时查看与审计。</p>
           </header>
-          <div class="pd-card">
-            <div class="pd-card__head"><strong>允许的来源（Origin Allowlist）</strong></div>
-            <div class="pd-chip-row" id="origins-list"></div>
-          </div>
           <div class="pd-card">
             <div class="pd-card__head"><strong>最近请求日志</strong></div>
             <div class="pd-audit-list" id="audit-list"></div>

@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	AgentVersion    = "0.2.1"
+	AgentVersion    = "0.2.2"
 	ProtocolVersion = 1
 )
 
@@ -34,6 +34,7 @@ type Server struct {
 	AllowedOrigins []string
 	Fonts          *fonts.Registry
 	GuiFS          fs.FS
+	PickDir        func() (string, error)
 
 	mu       sync.RWMutex
 	auditLog []AuditEntry
@@ -173,8 +174,97 @@ func (s *Server) Handler() http.Handler {
 			"token":           s.Token,
 			"fontCount":       len(s.Fonts.List()),
 			"fontDirs":        s.Fonts.Dirs(),
+			"customDirs":      s.Fonts.CustomDirs(),
 			"allowedOrigins":  s.AllowedOrigins,
 			"auditLog":        s.AuditLog(),
+		})
+	})
+
+	mux.HandleFunc("/api/font-dirs", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyCORS(w, r) {
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			writeJSON(w, http.StatusOK, map[string]any{
+				"customDirs": s.Fonts.CustomDirs(),
+				"fontDirs":   s.Fonts.Dirs(),
+			})
+		case http.MethodPost:
+			var body struct {
+				Path string `json:"path"`
+			}
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+				return
+			}
+			count, err := s.Fonts.AddDir(body.Path)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"customDirs": s.Fonts.CustomDirs(),
+				"fontDirs":   s.Fonts.Dirs(),
+				"fontCount":  count,
+				"fonts":      s.Fonts.List(),
+			})
+		case http.MethodDelete:
+			var body struct {
+				Path string `json:"path"`
+			}
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+				return
+			}
+			count := s.Fonts.RemoveDir(body.Path)
+			writeJSON(w, http.StatusOK, map[string]any{
+				"customDirs": s.Fonts.CustomDirs(),
+				"fontDirs":   s.Fonts.Dirs(),
+				"fontCount":  count,
+				"fonts":      s.Fonts.List(),
+			})
+		default:
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		}
+	})
+
+	mux.HandleFunc("/api/font-dirs/pick", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyCORS(w, r) {
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if s.PickDir == nil {
+			writeJSON(w, http.StatusNotImplemented, map[string]any{"error": "native folder picker unavailable"})
+			return
+		}
+		dir, err := s.PickDir()
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		if strings.TrimSpace(dir) == "" {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"cancelled":  true,
+				"customDirs": s.Fonts.CustomDirs(),
+			})
+			return
+		}
+		count, err := s.Fonts.AddDir(dir)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"cancelled":  false,
+			"added":      dir,
+			"customDirs": s.Fonts.CustomDirs(),
+			"fontDirs":   s.Fonts.Dirs(),
+			"fontCount":  count,
+			"fonts":      s.Fonts.List(),
 		})
 	})
 

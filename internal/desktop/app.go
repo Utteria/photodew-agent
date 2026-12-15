@@ -20,11 +20,12 @@ var trayIconPNG []byte
 
 // Config holds dependencies for the native desktop window and menu bar tray.
 type Config struct {
-	Assets     fs.FS
-	Handler    http.Handler
-	Version    string
-	Endpoint   string
-	OnRescan   func() int
+	Assets         fs.FS
+	Handler        http.Handler
+	Version        string
+	Endpoint       string
+	OnRescan       func() int
+	BindDirPicker  func(picker func() (string, error))
 }
 
 type desktopApp struct {
@@ -35,6 +36,13 @@ type desktopApp struct {
 
 func (a *desktopApp) startup(ctx context.Context) {
 	a.ctx = ctx
+	if a.cfg.BindDirPicker != nil {
+		a.cfg.BindDirPicker(func() (string, error) {
+			return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
+				Title: "选择要扫描的字体文件夹",
+			})
+		})
+	}
 	startTray(trayIconPNG, a.cfg.Endpoint, trayCallbacks{
 		onShow: func() {
 			if a.ctx == nil {

@@ -88,6 +88,9 @@ func main() {
 		OnRescan: func() int {
 			return reg.Refresh()
 		},
+		BindDirPicker: func(picker func() (string, error)) {
+			srv.PickDir = picker
+		},
 	}); err != nil {
 		log.Fatalf("desktop app exited: %v", err)
 	}

@@ -4,6 +4,8 @@ package fonts
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -28,10 +30,24 @@ type FontEntry struct {
 }
 
 type Registry struct {
-	mu       sync.RWMutex
-	dirs     []string
-	fonts    []FontEntry
-	byRef    map[string]FontEntry
+	mu          sync.RWMutex
+	defaultDirs []string
+	customDirs  []string
+	configPath  string
+	fonts       []FontEntry
+	byRef       map[string]FontEntry
+}
+
+type persistedConfig struct {
+	CustomFontDirs []string `json:"customFontDirs"`
+}
+
+func defaultConfigPath() string {
+	base, err := os.UserConfigDir()
+	if err != nil || base == "" {
+		return ""
+	}
+	return filepath.Join(base, "photodew-agent", "config.json")
 }
 
 func DefaultFontDirs() []string {
@@ -73,21 +89,137 @@ func DefaultFontDirs() []string {
 }
 
 func NewRegistry(extraDirs ...string) *Registry {
-	dirs := append(DefaultFontDirs(), extraDirs...)
+	cfgPath := defaultConfigPath()
+	custom := loadPersistedDirs(cfgPath)
+	for _, d := range extraDirs {
+		d = cleanDirPath(d)
+		if d != "" && !containsString(custom, d) {
+			custom = append(custom, d)
+		}
+	}
 	r := &Registry{
-		dirs:  dirs,
-		byRef: make(map[string]FontEntry),
+		defaultDirs: DefaultFontDirs(),
+		customDirs:  custom,
+		configPath:  cfgPath,
+		byRef:       make(map[string]FontEntry),
 	}
 	r.Refresh()
 	return r
 }
 
+func cleanDirPath(dir string) string {
+	trimmed := strings.TrimSpace(dir)
+	if trimmed == "" {
+		return ""
+	}
+	if strings.HasPrefix(trimmed, "~/") || trimmed == "~" {
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			if trimmed == "~" {
+				trimmed = home
+			} else {
+				trimmed = filepath.Join(home, trimmed[2:])
+			}
+		}
+	}
+	return filepath.Clean(trimmed)
+}
+
+func containsString(list []string, target string) bool {
+	for _, item := range list {
+		if item == target {
+			return true
+		}
+	}
+	return false
+}
+
+func loadPersistedDirs(cfgPath string) []string {
+	if cfgPath == "" {
+		return nil
+	}
+	data, err := os.ReadFile(cfgPath)
+	if err != nil {
+		return nil
+	}
+	var cfg persistedConfig
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return nil
+	}
+	out := make([]string, 0, len(cfg.CustomFontDirs))
+	for _, d := range cfg.CustomFontDirs {
+		d = cleanDirPath(d)
+		if d != "" && !containsString(out, d) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+func savePersistedDirs(cfgPath string, dirs []string) {
+	if cfgPath == "" {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
+		return
+	}
+	data, err := json.MarshalIndent(persistedConfig{CustomFontDirs: dirs}, "", "  ")
+	if err != nil {
+		return
+	}
+	_ = os.WriteFile(cfgPath, data, 0o600)
+}
+
 func (r *Registry) Dirs() []string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	out := make([]string, len(r.dirs))
-	copy(out, r.dirs)
+	out := make([]string, 0, len(r.defaultDirs)+len(r.customDirs))
+	out = append(out, r.defaultDirs...)
+	out = append(out, r.customDirs...)
 	return out
+}
+
+func (r *Registry) CustomDirs() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]string, len(r.customDirs))
+	copy(out, r.customDirs)
+	return out
+}
+
+func (r *Registry) AddDir(dir string) (int, error) {
+	cleaned := cleanDirPath(dir)
+	if cleaned == "" {
+		return 0, errors.New("directory path is empty")
+	}
+	info, err := os.Stat(cleaned)
+	if err != nil {
+		return 0, err
+	}
+	if !info.IsDir() {
+		return 0, errors.New("path is not a directory")
+	}
+	r.mu.Lock()
+	if !containsString(r.customDirs, cleaned) && !containsString(r.defaultDirs, cleaned) {
+		r.customDirs = append(r.customDirs, cleaned)
+		savePersistedDirs(r.configPath, r.customDirs)
+	}
+	r.mu.Unlock()
+	return r.Refresh(), nil
+}
+
+func (r *Registry) RemoveDir(dir string) int {
+	cleaned := cleanDirPath(dir)
+	r.mu.Lock()
+	next := make([]string, 0, len(r.customDirs))
+	for _, existing := range r.customDirs {
+		if existing != cleaned {
+			next = append(next, existing)
+		}
+	}
+	r.customDirs = next
+	savePersistedDirs(r.configPath, r.customDirs)
+	r.mu.Unlock()
+	return r.Refresh()
 }
 
 func (r *Registry) List() []FontEntry {
@@ -113,9 +245,7 @@ func (r *Registry) ReadFontFile(fontRef string) ([]byte, FontEntry, bool) {
 }
 
 func (r *Registry) Refresh() int {
-	r.mu.RLock()
-	dirs := append([]string(nil), r.dirs...)
-	r.mu.RUnlock()
+	dirs := r.Dirs()
 
 	byRef := make(map[string]FontEntry)
 	seenFamilyStyle := make(map[string]struct{})

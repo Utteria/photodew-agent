@@ -140,6 +140,20 @@ body {
 .pd-btn:hover { background: var(--hover); }
 .pd-btn--primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .pd-btn--primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.pd-btn--sm { min-height: 30px; padding: 4px 10px; font-size: 12px; }
+.pd-btn--ghost { background: transparent; border-color: transparent; color: var(--muted); }
+.pd-btn--ghost:hover { background: var(--hover); color: var(--fg); }
+
+.pd-dir-input-row { display: flex; align-items: center; gap: 8px; }
+.pd-dir-input { flex: 1 1 auto; min-width: 0; min-height: 32px; font-size: 12px; }
+.pd-dir-feedback { font-size: 12px; color: var(--accent); min-height: 16px; }
+.pd-dir-feedback.is-error { color: #D9383A; }
+.pd-dir-list { display: flex; flex-direction: column; gap: 6px; }
+.pd-dir-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 6px 10px; border-radius: var(--r-sm); background: var(--card); border: 1px solid var(--border);
+}
+.pd-dir-row__path { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 
 .pd-input {
   min-height: 38px; padding: 6px 12px;

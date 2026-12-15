@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Utteria/photodew-agent/internal/fonts"
@@ -49,5 +50,44 @@ func TestOriginAllowlistAndTokenAuth(t *testing.T) {
 	}
 	if reply.Error != nil {
 		t.Fatalf("unexpected rpc error: %+v", reply.Error)
+	}
+}
+
+func TestCustomFontDirAddAndRemove(t *testing.T) {
+	tmpDir := t.TempDir()
+	reg := fonts.NewRegistry()
+	srv := New("127.0.0.1:43123", "test-token", reg, nil)
+	h := srv.Handler()
+
+	// Add custom directory
+	addBody := strings.NewReader(`{"path":` + `"` + strings.ReplaceAll(tmpDir, `\`, `\\`) + `"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/font-dirs", addBody)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 adding custom dir, got %d: %s", rec.Code, rec.Body.String())
+	}
+	found := false
+	for _, d := range reg.CustomDirs() {
+		if d == tmpDir {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected %s in custom dirs, got %v", tmpDir, reg.CustomDirs())
+	}
+
+	// Remove custom directory
+	delBody := strings.NewReader(`{"path":` + `"` + strings.ReplaceAll(tmpDir, `\`, `\\`) + `"}`)
+	req = httptest.NewRequest(http.MethodDelete, "/api/font-dirs", delBody)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 removing custom dir, got %d", rec.Code)
+	}
+	for _, d := range reg.CustomDirs() {
+		if d == tmpDir {
+			t.Fatalf("expected %s removed from custom dirs", tmpDir)
+		}
 	}
 }
