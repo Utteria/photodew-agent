@@ -462,13 +462,73 @@ function getFilteredCatalog() {
   });
 }
 
-function renderCatalog() {
-  const listEl = document.getElementById('catalog-list');
+function createCatalogCard(font, sampleText, fontSize) {
+  const installed = catalogInstalledSet.has(font.id);
+  const card = document.createElement('article');
+  card.className = 'pd-catalog-card';
+  card.dataset.fontId = font.id;
+
+  const head = document.createElement('div');
+  head.className = 'pd-catalog-card__head';
+
+  const meta = document.createElement('div');
+  meta.className = 'pd-catalog-card__meta';
+  const title = document.createElement('span');
+  title.className = 'pd-catalog-card__title';
+  title.textContent = font.family;
+  const lic = document.createElement('span');
+  lic.className = 'pd-catalog-tag pd-catalog-tag--license';
+  lic.textContent = font.license;
+  const wTag = document.createElement('span');
+  wTag.className = 'pd-catalog-tag';
+  wTag.textContent = `${(font.weights || [400]).length}w`;
+  meta.append(title, lic, wTag);
+  if (font.variable) {
+    const vTag = document.createElement('span');
+    vTag.className = 'pd-catalog-tag';
+    vTag.textContent = 'Variable';
+    meta.appendChild(vTag);
+  }
+
+  const actionBtn = document.createElement('button');
+  actionBtn.type = 'button';
+  actionBtn.className = installed ? 'pd-btn pd-btn--sm' : 'pd-btn pd-btn--primary pd-btn--sm';
+  actionBtn.textContent = installed ? t('uninstallBtn') : t('installBtn');
+  actionBtn.addEventListener('click', () => {
+    if (catalogInstalledSet.has(font.id)) {
+      void uninstallCatalogFont(font, actionBtn);
+    } else {
+      void installCatalogFont(font, actionBtn);
+    }
+  });
+
+  head.append(meta, actionBtn);
+
+  const preview = document.createElement('div');
+  preview.className = 'pd-catalog-card__preview';
+  preview.style.fontSize = `${fontSize}px`;
+  preview.textContent = sampleText;
+
+  card.append(head, preview);
+  return card;
+}
+
+function updateLoadMoreButton(shownCount, totalCount) {
   const moreBtn = document.getElementById('catalog-load-more');
+  if (!moreBtn) return;
+  if (totalCount <= shownCount) {
+    moreBtn.hidden = true;
+  } else {
+    moreBtn.hidden = false;
+    moreBtn.textContent = `${t('loadMore')} (${shownCount} / ${totalCount})`;
+  }
+}
+
+function renderCatalog(appendFrom = 0) {
+  const listEl = document.getElementById('catalog-list');
   const badgeEl = document.getElementById('catalog-count-badge');
   if (!listEl) return;
 
-  if (previewObserver) previewObserver.disconnect();
   const scriptId = document.getElementById('catalog-script-select')?.value || 'all';
   const sampleText = getPreviewSampleText(scriptId);
   const fontSize = Number(document.getElementById('catalog-size-slider')?.value || 26);
@@ -476,92 +536,47 @@ function renderCatalog() {
   const filtered = getFilteredCatalog();
   if (badgeEl) badgeEl.textContent = String(filtered.length);
 
-  listEl.innerHTML = '';
-  if (filtered.length === 0) {
-    const p = document.createElement('p');
-    p.className = 'pd-muted';
-    p.style.padding = '24px';
-    p.style.textAlign = 'center';
-    p.textContent = t('catalogEmpty');
-    listEl.appendChild(p);
-    if (moreBtn) moreBtn.hidden = true;
-    return;
-  }
-
-  previewObserver = new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        const card = entry.target;
-        const id = card.dataset.fontId;
-        const font = catalogFonts.find((f) => f.id === id);
-        if (font) {
-          void ensurePreviewFaceLoaded(font, sampleText).then((faceName) => {
-            const previewEl = card.querySelector('.pd-catalog-card__preview');
-            if (previewEl) previewEl.style.fontFamily = `"${faceName}", "${font.family}", sans-serif`;
-          });
-        }
-        previewObserver.unobserve(card);
-      }
-    },
-    { rootMargin: '220px' },
-  );
-
-  for (const font of filtered.slice(0, catalogLimit)) {
-    const installed = catalogInstalledSet.has(font.id);
-    const card = document.createElement('article');
-    card.className = 'pd-catalog-card';
-    card.dataset.fontId = font.id;
-
-    const head = document.createElement('div');
-    head.className = 'pd-catalog-card__head';
-
-    const meta = document.createElement('div');
-    meta.className = 'pd-catalog-card__meta';
-    const title = document.createElement('span');
-    title.className = 'pd-catalog-card__title';
-    title.textContent = font.family;
-    const lic = document.createElement('span');
-    lic.className = 'pd-catalog-tag pd-catalog-tag--license';
-    lic.textContent = font.license;
-    const wTag = document.createElement('span');
-    wTag.className = 'pd-catalog-tag';
-    wTag.textContent = `${(font.weights || [400]).length}w`;
-    meta.append(title, lic, wTag);
-    if (font.variable) {
-      const vTag = document.createElement('span');
-      vTag.className = 'pd-catalog-tag';
-      vTag.textContent = 'Variable';
-      meta.appendChild(vTag);
+  if (appendFrom === 0) {
+    if (previewObserver) previewObserver.disconnect();
+    listEl.innerHTML = '';
+    if (filtered.length === 0) {
+      const p = document.createElement('p');
+      p.className = 'pd-muted';
+      p.style.padding = '24px';
+      p.style.textAlign = 'center';
+      p.textContent = t('catalogEmpty');
+      listEl.appendChild(p);
+      updateLoadMoreButton(0, 0);
+      return;
     }
+    previewObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const card = entry.target;
+          const id = card.dataset.fontId;
+          const font = catalogFonts.find((f) => f.id === id);
+          if (font) {
+            void ensurePreviewFaceLoaded(font, sampleText).then((faceName) => {
+              const previewEl = card.querySelector('.pd-catalog-card__preview');
+              if (previewEl) previewEl.style.fontFamily = `"${faceName}", "${font.family}", sans-serif`;
+            });
+          }
+          previewObserver.unobserve(card);
+        }
+      },
+      { rootMargin: '220px' },
+    );
+  }
 
-    const actionBtn = document.createElement('button');
-    actionBtn.type = 'button';
-    actionBtn.className = installed ? 'pd-btn pd-btn--sm' : 'pd-btn pd-btn--primary pd-btn--sm';
-    actionBtn.textContent = installed ? t('uninstallBtn') : t('installBtn');
-    actionBtn.addEventListener('click', () => {
-      if (catalogInstalledSet.has(font.id)) {
-        void uninstallCatalogFont(font, actionBtn);
-      } else {
-        void installCatalogFont(font, actionBtn);
-      }
-    });
-
-    head.append(meta, actionBtn);
-
-    const preview = document.createElement('div');
-    preview.className = 'pd-catalog-card__preview';
-    preview.style.fontSize = `${fontSize}px`;
-    preview.textContent = sampleText;
-
-    card.append(head, preview);
+  const slice = filtered.slice(appendFrom, catalogLimit);
+  for (const font of slice) {
+    const card = createCatalogCard(font, sampleText, fontSize);
     listEl.appendChild(card);
-    previewObserver.observe(card);
+    if (previewObserver) previewObserver.observe(card);
   }
 
-  if (moreBtn) {
-    moreBtn.hidden = filtered.length <= catalogLimit;
-  }
+  updateLoadMoreButton(Math.min(catalogLimit, filtered.length), filtered.length);
 }
 
 async function loadCatalog(force = false) {
@@ -648,8 +663,9 @@ document.getElementById('catalog-size-slider')?.addEventListener('input', (e) =>
   });
 });
 document.getElementById('catalog-load-more')?.addEventListener('click', () => {
+  const prevLimit = catalogLimit;
   catalogLimit += 30;
-  renderCatalog();
+  renderCatalog(prevLimit);
 });
 
 setupLocalePicker();
