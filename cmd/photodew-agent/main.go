@@ -91,6 +91,9 @@ func main() {
 		BindDirPicker: func(picker func() (string, error)) {
 			srv.PickDir = picker
 		},
+		BindOpenURL: func(opener func(url string)) {
+			srv.OpenURL = opener
+		},
 	}); err != nil {
 		log.Fatalf("desktop app exited: %v", err)
 	}

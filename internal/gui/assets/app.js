@@ -189,6 +189,11 @@ document.getElementById('custom-dir-input').addEventListener('keydown', (e) => {
   }
 });
 
+document.getElementById('open-web-link').addEventListener('click', (e) => {
+  e.preventDefault();
+  void fetch('/api/open-web', { method: 'POST' });
+});
+
 setupTabs();
 void loadStatus();
 void loadFonts(false);

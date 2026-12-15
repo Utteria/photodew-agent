@@ -26,6 +26,7 @@ type Config struct {
 	Endpoint       string
 	OnRescan       func() int
 	BindDirPicker  func(picker func() (string, error))
+	BindOpenURL    func(opener func(url string))
 }
 
 type desktopApp struct {
@@ -41,6 +42,13 @@ func (a *desktopApp) startup(ctx context.Context) {
 			return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
 				Title: "选择要扫描的字体文件夹",
 			})
+		})
+	}
+	if a.cfg.BindOpenURL != nil {
+		a.cfg.BindOpenURL(func(url string) {
+			if a.ctx != nil {
+				runtime.BrowserOpenURL(a.ctx, url)
+			}
 		})
 	}
 	startTray(trayIconPNG, a.cfg.Endpoint, trayCallbacks{

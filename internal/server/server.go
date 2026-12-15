@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	AgentVersion    = "0.2.3"
+	AgentVersion    = "0.2.4"
 	ProtocolVersion = 1
 )
 
@@ -35,6 +35,7 @@ type Server struct {
 	Fonts          *fonts.Registry
 	GuiFS          fs.FS
 	PickDir        func() (string, error)
+	OpenURL        func(url string)
 
 	mu       sync.RWMutex
 	auditLog []AuditEntry
@@ -278,6 +279,20 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"fonts": s.Fonts.List(),
 		})
+	})
+
+	mux.HandleFunc("/api/open-web", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyCORS(w, r) {
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if s.OpenURL != nil {
+			s.OpenURL("https://photodew.com")
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})
 
 	// PhotoDew Web JSON-RPC endpoint (compatible with apps/v2/src/host/agent-transport.ts).
