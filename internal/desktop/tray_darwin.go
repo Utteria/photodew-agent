@@ -8,7 +8,20 @@ package desktop
 #cgo LDFLAGS: -framework Cocoa -framework UniformTypeIdentifiers
 
 #include <stdlib.h>
-void pdTrayStart(const void *iconBytes, int iconLen, const char *statusText);
+void pdTrayStart(
+    const void *iconBytes,
+    int iconLen,
+    const char *statusText,
+    const char *openWindowText,
+    const char *rescanText,
+    const char *openEditorText,
+    const char *quitText);
+void pdTrayUpdateLabels(
+    const char *statusText,
+    const char *openWindowText,
+    const char *rescanText,
+    const char *openEditorText,
+    const char *quitText);
 void pdTrayStop(void);
 */
 import "C"
@@ -16,6 +29,8 @@ import "C"
 import (
 	"sync"
 	"unsafe"
+
+	"github.com/Utteria/photodew-agent/internal/i18n"
 )
 
 type trayCallbacks struct {
@@ -70,19 +85,42 @@ func pdTrayOnQuit() {
 	}
 }
 
-func startTray(iconPNG []byte, endpoint string, cb trayCallbacks) {
+func startTray(iconPNG []byte, endpoint string, labels i18n.TrayStrings, cb trayCallbacks) {
 	trayMu.Lock()
 	trayCB = cb
 	trayMu.Unlock()
 
-	cStatus := C.CString("运行中 · " + endpoint)
+	cStatus := C.CString(labels.RunningPrefix + " · " + endpoint)
+	cOpenWin := C.CString(labels.OpenWindow)
+	cRescan := C.CString(labels.RescanFonts)
+	cOpenEd := C.CString(labels.OpenEditor)
+	cQuit := C.CString(labels.Quit)
 	defer C.free(unsafe.Pointer(cStatus))
+	defer C.free(unsafe.Pointer(cOpenWin))
+	defer C.free(unsafe.Pointer(cRescan))
+	defer C.free(unsafe.Pointer(cOpenEd))
+	defer C.free(unsafe.Pointer(cQuit))
 
 	var ptr unsafe.Pointer
 	if len(iconPNG) > 0 {
 		ptr = unsafe.Pointer(&iconPNG[0])
 	}
-	C.pdTrayStart(ptr, C.int(len(iconPNG)), cStatus)
+	C.pdTrayStart(ptr, C.int(len(iconPNG)), cStatus, cOpenWin, cRescan, cOpenEd, cQuit)
+}
+
+func updateTrayLabels(endpoint string, labels i18n.TrayStrings) {
+	cStatus := C.CString(labels.RunningPrefix + " · " + endpoint)
+	cOpenWin := C.CString(labels.OpenWindow)
+	cRescan := C.CString(labels.RescanFonts)
+	cOpenEd := C.CString(labels.OpenEditor)
+	cQuit := C.CString(labels.Quit)
+	defer C.free(unsafe.Pointer(cStatus))
+	defer C.free(unsafe.Pointer(cOpenWin))
+	defer C.free(unsafe.Pointer(cRescan))
+	defer C.free(unsafe.Pointer(cOpenEd))
+	defer C.free(unsafe.Pointer(cQuit))
+
+	C.pdTrayUpdateLabels(cStatus, cOpenWin, cRescan, cOpenEd, cQuit)
 }
 
 func stopTray() {

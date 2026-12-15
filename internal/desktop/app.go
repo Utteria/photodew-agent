@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/http"
 
+	"github.com/Utteria/photodew-agent/internal/i18n"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
@@ -20,27 +21,32 @@ var trayIconPNG []byte
 
 // Config holds dependencies for the native desktop window and menu bar tray.
 type Config struct {
-	Assets         fs.FS
-	Handler        http.Handler
-	Version        string
-	Endpoint       string
-	OnRescan       func() int
-	BindDirPicker  func(picker func() (string, error))
-	BindOpenURL    func(opener func(url string))
+	Assets            fs.FS
+	Handler           http.Handler
+	Version           string
+	Endpoint          string
+	InitialLocale     string
+	OnRescan          func() int
+	BindDirPicker     func(picker func() (string, error))
+	BindOpenURL       func(opener func(url string))
+	BindLocaleUpdater func(updater func(locale string))
 }
 
 type desktopApp struct {
 	ctx      context.Context
 	cfg      Config
+	locale   string
 	quitting bool
 }
 
 func (a *desktopApp) startup(ctx context.Context) {
 	a.ctx = ctx
+	a.locale = i18n.Normalize(a.cfg.InitialLocale)
 	if a.cfg.BindDirPicker != nil {
 		a.cfg.BindDirPicker(func() (string, error) {
+			labels := i18n.TrayFor(a.locale)
 			return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
-				Title: "选择要扫描的字体文件夹",
+				Title: labels.PickDirTitle,
 			})
 		})
 	}
@@ -51,7 +57,13 @@ func (a *desktopApp) startup(ctx context.Context) {
 			}
 		})
 	}
-	startTray(trayIconPNG, a.cfg.Endpoint, trayCallbacks{
+	if a.cfg.BindLocaleUpdater != nil {
+		a.cfg.BindLocaleUpdater(func(locale string) {
+			a.locale = i18n.Normalize(locale)
+			updateTrayLabels(a.cfg.Endpoint, i18n.TrayFor(a.locale))
+		})
+	}
+	startTray(trayIconPNG, a.cfg.Endpoint, i18n.TrayFor(a.locale), trayCallbacks{
 		onShow: func() {
 			if a.ctx == nil {
 				return

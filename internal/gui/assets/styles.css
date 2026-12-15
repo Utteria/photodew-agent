@@ -96,6 +96,18 @@ body {
 .pd-open-web {
   color: var(--accent); text-decoration: none; font-size: 12px; font-weight: 600; padding-inline: 6px;
 }
+.pd-select {
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--control);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
 
 .pd-main { padding: 24px 28px; overflow-y: auto; }
 .pd-panel { display: none; flex-direction: column; gap: 16px; }

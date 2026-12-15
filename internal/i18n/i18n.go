@@ -1,0 +1,255 @@
+// SPDX-License-Identifier: MIT
+package i18n
+
+import (
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+)
+
+// Supported locales matching PhotoDew main app (apps/v2/src/i18n/registry.ts).
+// English ("en") is always the fallback.
+const (
+	LocaleEN   = "en"
+	LocaleZHCN = "zh-CN"
+	LocaleZHTW = "zh-TW"
+	LocaleJA   = "ja"
+	LocaleKO   = "ko"
+	LocaleES   = "es"
+	LocaleFR   = "fr"
+	LocaleDE   = "de"
+	LocalePTBR = "pt-BR"
+	LocaleRU   = "ru"
+	LocaleIT   = "it"
+	LocaleVI   = "vi"
+	LocaleTH   = "th"
+	LocaleAR   = "ar"
+)
+
+var supportedCodes = map[string]string{
+	"en":    "en",
+	"zh-cn": "zh-CN",
+	"zh-tw": "zh-TW",
+	"ja":    "ja",
+	"ko":    "ko",
+	"es":    "es",
+	"fr":    "fr",
+	"de":    "de",
+	"pt-br": "pt-BR",
+	"ru":    "ru",
+	"it":    "it",
+	"vi":    "vi",
+	"th":    "th",
+	"ar":    "ar",
+	"id":    "id",
+	"tr":    "tr",
+	"pl":    "pl",
+	"nl":    "nl",
+	"uk":    "uk",
+	"cs":    "cs",
+	"sv":    "sv",
+	"ro":    "ro",
+	"hu":    "hu",
+	"el":    "el",
+	"he":    "he",
+	"fa":    "fa",
+	"hi":    "hi",
+	"bn":    "bn",
+	"ms":    "ms",
+	"da":    "da",
+	"fi":    "fi",
+	"nb":    "nb",
+	"sk":    "sk",
+	"bg":    "bg",
+	"hr":    "hr",
+	"ca":    "ca",
+}
+
+// TrayStrings holds localized menu bar and native dialog labels.
+type TrayStrings struct {
+	RunningPrefix string
+	OpenWindow    string
+	RescanFonts   string
+	OpenEditor    string
+	Quit          string
+	PickDirTitle  string
+}
+
+var trayCatalog = map[string]TrayStrings{
+	LocaleEN: {
+		RunningPrefix: "Running",
+		OpenWindow:    "Open PhotoDew Agent",
+		RescanFonts:   "Rescan Local Fonts",
+		OpenEditor:    "Open PhotoDew Editor",
+		Quit:          "Quit PhotoDew Agent",
+		PickDirTitle:  "Choose a local folder containing fonts",
+	},
+	LocaleZHCN: {
+		RunningPrefix: "运行中",
+		OpenWindow:    "打开主窗口",
+		RescanFonts:   "重新扫描本机字体",
+		OpenEditor:    "打开 PhotoDew 编辑器",
+		Quit:          "退出 PhotoDew Agent",
+		PickDirTitle:  "选择要扫描的字体文件夹",
+	},
+	LocaleZHTW: {
+		RunningPrefix: "執行中",
+		OpenWindow:    "開啟主視窗",
+		RescanFonts:   "重新掃描本機字體",
+		OpenEditor:    "開啟 PhotoDew 編輯器",
+		Quit:          "結束 PhotoDew Agent",
+		PickDirTitle:  "選擇要掃描的字體資料夾",
+	},
+	LocaleJA: {
+		RunningPrefix: "稼働中",
+		OpenWindow:    "メインウィンドウを開く",
+		RescanFonts:   "ローカルフォントを再スキャン",
+		OpenEditor:    "PhotoDew エディタを開く",
+		Quit:          "PhotoDew Agent を終了",
+		PickDirTitle:  "フォントフォルダを選択",
+	},
+	LocaleKO: {
+		RunningPrefix: "실행 중",
+		OpenWindow:    "메인 창 열기",
+		RescanFonts:   "로컬 글꼴 다시 스캔",
+		OpenEditor:    "PhotoDew 편집기 열기",
+		Quit:          "PhotoDew Agent 종료",
+		PickDirTitle:  "글꼴 폴더 선택",
+	},
+	LocaleES: {
+		RunningPrefix: "En ejecución",
+		OpenWindow:    "Abrir PhotoDew Agent",
+		RescanFonts:   "Volver a escanear fuentes",
+		OpenEditor:    "Abrir editor PhotoDew",
+		Quit:          "Salir de PhotoDew Agent",
+		PickDirTitle:  "Seleccionar carpeta de fuentes",
+	},
+	LocaleFR: {
+		RunningPrefix: "Actif",
+		OpenWindow:    "Ouvrir PhotoDew Agent",
+		RescanFonts:   "Rechercher les polices",
+		OpenEditor:    "Ouvrir l'éditeur PhotoDew",
+		Quit:          "Quitter PhotoDew Agent",
+		PickDirTitle:  "Choisir un dossier de polices",
+	},
+	LocaleDE: {
+		RunningPrefix: "Aktiv",
+		OpenWindow:    "PhotoDew Agent öffnen",
+		RescanFonts:   "Lokale Schriften neu scannen",
+		OpenEditor:    "PhotoDew Editor öffnen",
+		Quit:          "PhotoDew Agent beenden",
+		PickDirTitle:  "Schriftenordner auswählen",
+	},
+	LocalePTBR: {
+		RunningPrefix: "Em execução",
+		OpenWindow:    "Abrir PhotoDew Agent",
+		RescanFonts:   "Reescanear fontes locais",
+		OpenEditor:    "Abrir editor PhotoDew",
+		Quit:          "Sair do PhotoDew Agent",
+		PickDirTitle:  "Selecionar pasta de fontes",
+	},
+	LocaleRU: {
+		RunningPrefix: "Работает",
+		OpenWindow:    "Открыть PhotoDew Agent",
+		RescanFonts:   "Пересканировать шрифты",
+		OpenEditor:    "Открыть редактор PhotoDew",
+		Quit:          "Выйти из PhotoDew Agent",
+		PickDirTitle:  "Выберите папку со шрифтами",
+	},
+	LocaleIT: {
+		RunningPrefix: "In esecuzione",
+		OpenWindow:    "Apri PhotoDew Agent",
+		RescanFonts:   "Riscansiona font locali",
+		OpenEditor:    "Apri editor PhotoDew",
+		Quit:          "Esci da PhotoDew Agent",
+		PickDirTitle:  "Seleziona cartella dei font",
+	},
+	LocaleVI: {
+		RunningPrefix: "Đang chạy",
+		OpenWindow:    "Mở PhotoDew Agent",
+		RescanFonts:   "Quét lại phông chữ cục bộ",
+		OpenEditor:    "Mở trình chỉnh sửa PhotoDew",
+		Quit:          "Thoát PhotoDew Agent",
+		PickDirTitle:  "Chọn thư mục phông chữ",
+	},
+	LocaleTH: {
+		RunningPrefix: "กำลังทำงาน",
+		OpenWindow:    "เปิด PhotoDew Agent",
+		RescanFonts:   "สแกนฟอนต์ในเครื่องใหม่",
+		OpenEditor:    "เปิดตัวแก้ไข PhotoDew",
+		Quit:          "ออกจาก PhotoDew Agent",
+		PickDirTitle:  "เลือกโฟลเดอร์ฟอนต์",
+	},
+	LocaleAR: {
+		RunningPrefix: "قيد التشغيل",
+		OpenWindow:    "فتح PhotoDew Agent",
+		RescanFonts:   "إعادة فحص الخطوط المحلية",
+		OpenEditor:    "فتح محرر PhotoDew",
+		Quit:          "إنهاء PhotoDew Agent",
+		PickDirTitle:  "اختر مجلد الخطوط",
+	},
+}
+
+// Normalize maps any OS/BCP47 locale string to one of PhotoDew's 36 supported locales,
+// falling back to English ("en").
+func Normalize(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	s = strings.ReplaceAll(s, "_", "-")
+	if idx := strings.IndexByte(s, '.'); idx >= 0 {
+		s = s[:idx]
+	}
+	if s == "" {
+		return LocaleEN
+	}
+	switch {
+	case s == "zh" || s == "zh-cn" || s == "zh-sg" || strings.HasPrefix(s, "zh-hans"):
+		return LocaleZHCN
+	case s == "zh-tw" || s == "zh-hk" || s == "zh-mo" || strings.HasPrefix(s, "zh-hant"):
+		return LocaleZHTW
+	case s == "pt" || strings.HasPrefix(s, "pt-"):
+		return LocalePTBR
+	case s == "no" || strings.HasPrefix(s, "no-") || strings.HasPrefix(s, "nb"):
+		return "nb"
+	}
+	if exact, ok := supportedCodes[s]; ok {
+		return exact
+	}
+	base := s
+	if dash := strings.IndexByte(s, '-'); dash > 0 {
+		base = s[:dash]
+	}
+	if matched, ok := supportedCodes[base]; ok {
+		return matched
+	}
+	return LocaleEN
+}
+
+// DetectSystemLocale detects the operating system's preferred language and falls back to English.
+func DetectSystemLocale() string {
+	for _, key := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+		if val := strings.TrimSpace(os.Getenv(key)); val != "" && val != "C" && val != "POSIX" {
+			return Normalize(val)
+		}
+	}
+	if runtime.GOOS == "darwin" {
+		if out, err := exec.Command("defaults", "read", "-g", "AppleLanguages").Output(); err == nil {
+			for _, line := range strings.Split(string(out), "\n") {
+				trimmed := strings.Trim(strings.TrimSpace(line), `",() `)
+				if trimmed != "" {
+					return Normalize(trimmed)
+				}
+			}
+		}
+	}
+	return LocaleEN
+}
+
+// TrayFor returns the localized menu bar and dialog strings (always falling back to English).
+func TrayFor(locale string) TrayStrings {
+	norm := Normalize(locale)
+	if s, ok := trayCatalog[norm]; ok {
+		return s
+	}
+	return trayCatalog[LocaleEN]
+}

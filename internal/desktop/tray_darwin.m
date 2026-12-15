@@ -11,6 +11,11 @@ extern void pdTrayOnQuit(void);
 static NSStatusItem *gStatusItem = nil;
 static PDTrayDelegate *gTrayDelegate = nil;
 static NSMenu *gTrayMenu = nil;
+static NSMenuItem *gStatusMenuItem = nil;
+static NSMenuItem *gShowMenuItem = nil;
+static NSMenuItem *gRescanMenuItem = nil;
+static NSMenuItem *gWebMenuItem = nil;
+static NSMenuItem *gQuitMenuItem = nil;
 
 @interface PDTrayDelegate : NSObject <NSMenuDelegate>
 @end
@@ -49,12 +54,23 @@ static NSMenu *gTrayMenu = nil;
 }
 @end
 
-void pdTrayStart(const void *iconBytes, int iconLen, const char *statusText) {
+void pdTrayStart(
+    const void *iconBytes,
+    int iconLen,
+    const char *statusText,
+    const char *openWindowText,
+    const char *rescanText,
+    const char *openEditorText,
+    const char *quitText) {
   NSData *iconData = nil;
   if (iconBytes != NULL && iconLen > 0) {
     iconData = [NSData dataWithBytes:iconBytes length:(NSUInteger)iconLen];
   }
   NSString *status = statusText ? [NSString stringWithUTF8String:statusText] : @"PhotoDew Agent";
+  NSString *openWin = openWindowText ? [NSString stringWithUTF8String:openWindowText] : @"Open PhotoDew Agent";
+  NSString *rescan = rescanText ? [NSString stringWithUTF8String:rescanText] : @"Rescan Local Fonts";
+  NSString *openEd = openEditorText ? [NSString stringWithUTF8String:openEditorText] : @"Open PhotoDew Editor";
+  NSString *quit = quitText ? [NSString stringWithUTF8String:quitText] : @"Quit PhotoDew Agent";
 
   dispatch_async(dispatch_get_main_queue(), ^{
     if (gStatusItem != nil) {
@@ -83,30 +99,51 @@ void pdTrayStart(const void *iconBytes, int iconLen, const char *statusText) {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"PhotoDew Agent"];
     menu.delegate = gTrayDelegate;
 
-    NSMenuItem *statusItem = [[NSMenuItem alloc] initWithTitle:status action:nil keyEquivalent:@""];
-    [statusItem setEnabled:NO];
-    [menu addItem:statusItem];
+    gStatusMenuItem = [[NSMenuItem alloc] initWithTitle:status action:nil keyEquivalent:@""];
+    [gStatusMenuItem setEnabled:NO];
+    [menu addItem:gStatusMenuItem];
     [menu addItem:[NSMenuItem separatorItem]];
 
-    NSMenuItem *showItem = [[NSMenuItem alloc] initWithTitle:@"打开主窗口" action:@selector(onShow:) keyEquivalent:@"o"];
-    showItem.target = gTrayDelegate;
-    [menu addItem:showItem];
+    gShowMenuItem = [[NSMenuItem alloc] initWithTitle:openWin action:@selector(onShow:) keyEquivalent:@"o"];
+    gShowMenuItem.target = gTrayDelegate;
+    [menu addItem:gShowMenuItem];
 
-    NSMenuItem *rescanItem = [[NSMenuItem alloc] initWithTitle:@"重新扫描本机字体" action:@selector(onRescan:) keyEquivalent:@"r"];
-    rescanItem.target = gTrayDelegate;
-    [menu addItem:rescanItem];
+    gRescanMenuItem = [[NSMenuItem alloc] initWithTitle:rescan action:@selector(onRescan:) keyEquivalent:@"r"];
+    gRescanMenuItem.target = gTrayDelegate;
+    [menu addItem:gRescanMenuItem];
 
-    NSMenuItem *webItem = [[NSMenuItem alloc] initWithTitle:@"打开 PhotoDew 编辑器" action:@selector(onOpenWeb:) keyEquivalent:@""];
-    webItem.target = gTrayDelegate;
-    [menu addItem:webItem];
+    gWebMenuItem = [[NSMenuItem alloc] initWithTitle:openEd action:@selector(onOpenWeb:) keyEquivalent:@""];
+    gWebMenuItem.target = gTrayDelegate;
+    [menu addItem:gWebMenuItem];
 
     [menu addItem:[NSMenuItem separatorItem]];
 
-    NSMenuItem *quitItem = [[NSMenuItem alloc] initWithTitle:@"退出 PhotoDew Agent" action:@selector(onQuit:) keyEquivalent:@"q"];
-    quitItem.target = gTrayDelegate;
-    [menu addItem:quitItem];
+    gQuitMenuItem = [[NSMenuItem alloc] initWithTitle:quit action:@selector(onQuit:) keyEquivalent:@"q"];
+    gQuitMenuItem.target = gTrayDelegate;
+    [menu addItem:gQuitMenuItem];
 
     gTrayMenu = menu;
+  });
+}
+
+void pdTrayUpdateLabels(
+    const char *statusText,
+    const char *openWindowText,
+    const char *rescanText,
+    const char *openEditorText,
+    const char *quitText) {
+  NSString *status = statusText ? [NSString stringWithUTF8String:statusText] : nil;
+  NSString *openWin = openWindowText ? [NSString stringWithUTF8String:openWindowText] : nil;
+  NSString *rescan = rescanText ? [NSString stringWithUTF8String:rescanText] : nil;
+  NSString *openEd = openEditorText ? [NSString stringWithUTF8String:openEditorText] : nil;
+  NSString *quit = quitText ? [NSString stringWithUTF8String:quitText] : nil;
+
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (gStatusMenuItem != nil && status != nil) gStatusMenuItem.title = status;
+    if (gShowMenuItem != nil && openWin != nil) gShowMenuItem.title = openWin;
+    if (gRescanMenuItem != nil && rescan != nil) gRescanMenuItem.title = rescan;
+    if (gWebMenuItem != nil && openEd != nil) gWebMenuItem.title = openEd;
+    if (gQuitMenuItem != nil && quit != nil) gQuitMenuItem.title = quit;
   });
 }
 
@@ -116,6 +153,11 @@ void pdTrayStop(void) {
       [[NSStatusBar systemStatusBar] removeStatusItem:gStatusItem];
       gStatusItem = nil;
     }
+    gStatusMenuItem = nil;
+    gShowMenuItem = nil;
+    gRescanMenuItem = nil;
+    gWebMenuItem = nil;
+    gQuitMenuItem = nil;
     gTrayMenu = nil;
     gTrayDelegate = nil;
   });

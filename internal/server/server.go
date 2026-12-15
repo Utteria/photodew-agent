@@ -13,10 +13,11 @@ import (
 	"time"
 
 	"github.com/Utteria/photodew-agent/internal/fonts"
+	"github.com/Utteria/photodew-agent/internal/i18n"
 )
 
 const (
-	AgentVersion    = "0.2.6"
+	AgentVersion    = "0.2.7"
 	ProtocolVersion = 1
 )
 
@@ -36,6 +37,8 @@ type Server struct {
 	GuiFS          fs.FS
 	PickDir        func() (string, error)
 	OpenURL        func(url string)
+	OnLocaleChange func(locale string)
+	Locale         string
 
 	mu       sync.RWMutex
 	auditLog []AuditEntry
@@ -102,6 +105,16 @@ func (s *Server) recordAudit(origin, method string, status int, detail string) {
 	if len(s.auditLog) > 100 {
 		s.auditLog = s.auditLog[:100]
 	}
+}
+
+func (s *Server) currentLocale() string {
+	s.mu.RLock()
+	loc := s.Locale
+	s.mu.RUnlock()
+	if loc == "" {
+		return i18n.LocaleEN
+	}
+	return i18n.Normalize(loc)
 }
 
 func (s *Server) AuditLog() []AuditEntry {
@@ -171,6 +184,7 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"agentVersion":    AgentVersion,
 			"protocolVersion": ProtocolVersion,
+			"locale":          s.currentLocale(),
 			"endpoint":        "http://" + s.Addr,
 			"token":           s.Token,
 			"fontCount":       len(s.Fonts.List()),
@@ -293,6 +307,36 @@ func (s *Server) Handler() http.Handler {
 			s.OpenURL("https://photodew.com")
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	})
+
+	mux.HandleFunc("/api/locale", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyCORS(w, r) {
+			return
+		}
+		if r.Method == http.MethodGet {
+			writeJSON(w, http.StatusOK, map[string]any{"locale": s.currentLocale()})
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var body struct {
+			Locale string `json:"locale"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+			return
+		}
+		norm := i18n.Normalize(body.Locale)
+		s.mu.Lock()
+		s.Locale = norm
+		cb := s.OnLocaleChange
+		s.mu.Unlock()
+		if cb != nil {
+			cb(norm)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"locale": norm})
 	})
 
 	// PhotoDew Web JSON-RPC endpoint (compatible with apps/v2/src/host/agent-transport.ts).

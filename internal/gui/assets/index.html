@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -14,21 +14,22 @@
           <img src="favicon.svg" width="24" height="24" alt="PhotoDew" />
           <div>
             <div class="pd-brand__name">PhotoDew Agent</div>
-            <div class="pd-brand__ver" id="agent-version">v0.1.0 · MIT</div>
+            <div class="pd-brand__ver" id="agent-version">v0.2.7 · MIT</div>
           </div>
         </div>
         <nav class="pd-nav" role="tablist">
-          <button type="button" class="pd-nav__item is-active" data-tab="overview">概览 · Overview</button>
-          <button type="button" class="pd-nav__item" data-tab="fonts">系统字体 · Fonts</button>
-          <button type="button" class="pd-nav__item" data-tab="security">安全与审计 · Audit</button>
+          <button type="button" class="pd-nav__item is-active" data-tab="overview" data-i18n="navOverview">Overview</button>
+          <button type="button" class="pd-nav__item" data-tab="fonts" data-i18n="navFonts">Local Fonts</button>
+          <button type="button" class="pd-nav__item" data-tab="security" data-i18n="navAudit">Audit Log</button>
         </nav>
         <div class="pd-sidebar__foot">
+          <select class="pd-select" id="locale-select" aria-label="Language"></select>
           <div class="pd-status-pill">
             <span class="pd-status-pill__dot"></span>
-            <span>仅本机回环 · 0 遥测</span>
+            <span data-i18n="loopbackPill">Loopback Only · 0 Telemetry</span>
           </div>
-          <a class="pd-open-web" id="open-web-link" href="https://photodew.com">
-            打开 photodew.com →
+          <a class="pd-open-web" id="open-web-link" href="https://photodew.com" data-i18n="openWeb">
+            Open photodew.com →
           </a>
         </div>
       </aside>
@@ -36,32 +37,32 @@
       <main class="pd-main">
         <section class="pd-panel is-active" id="tab-overview">
           <header class="pd-head">
-            <h1>本地资源桥接运行中</h1>
-            <p>安全地将本机系统字体桥接给 PhotoDew 浏览器编辑器，图片与字体绝不上传至任何服务器。</p>
+            <h1 data-i18n="overviewTitle">Local Resource Bridge Running</h1>
+            <p data-i18n="overviewDesc">Safely bridges your local system and custom fonts to PhotoDew in your browser — 0 bytes ever uploaded.</p>
           </header>
 
           <div class="pd-stats">
             <div class="pd-stat-card">
-              <div class="pd-stat-card__label">本地端点</div>
+              <div class="pd-stat-card__label" data-i18n="statEndpoint">Local Endpoint</div>
               <div class="pd-stat-card__val pd-mono" id="stat-endpoint">http://127.0.0.1:43123</div>
             </div>
             <div class="pd-stat-card">
-              <div class="pd-stat-card__label">已扫描系统字体</div>
+              <div class="pd-stat-card__label" data-i18n="statFonts">Scanned Local Fonts</div>
               <div class="pd-stat-card__val" id="stat-fonts">0</div>
             </div>
           </div>
 
           <div class="pd-card">
             <div class="pd-card__head">
-              <strong>配对密钥（Pairing Token）</strong>
-              <span class="pd-badge">会话隔离</span>
+              <strong data-i18n="tokenTitle">Pairing Token</strong>
+              <span class="pd-badge" data-i18n="tokenBadge">Session Scoped</span>
             </div>
-            <p class="pd-muted">
-              在 PhotoDew 网页版「设置 → 本地代理」填入以下端点与配对密钥，即可立即使用本机全部系统字体。
+            <p class="pd-muted" data-i18n="tokenDesc">
+              PhotoDew connects automatically for read-only fonts. Use this token if prompted for advanced local operations.
             </p>
             <div class="pd-token-row">
               <code class="pd-token-code" id="pairing-token">loading…</code>
-              <button type="button" class="pd-btn pd-btn--primary" id="copy-token-btn">复制密钥</button>
+              <button type="button" class="pd-btn pd-btn--primary" id="copy-token-btn" data-i18n="copyToken">Copy Token</button>
             </div>
           </div>
         </section>
@@ -69,49 +70,51 @@
         <section class="pd-panel" id="tab-fonts">
           <header class="pd-head pd-head--row">
             <div>
-              <h1>本机字体库</h1>
-              <p id="font-dirs-hint">已扫描操作系统字体目录与自定义字体目录</p>
+              <h1 data-i18n="fontsTitle">Local Font Library</h1>
+              <p id="font-dirs-hint" data-i18n="fontsHintDefault">Scanned operating system and custom font directories</p>
             </div>
-            <button type="button" class="pd-btn" id="rescan-fonts-btn">重新扫描</button>
+            <button type="button" class="pd-btn" id="rescan-fonts-btn" data-i18n="rescan">Rescan</button>
           </header>
 
           <div class="pd-card">
             <div class="pd-card__head">
-              <strong>自定义字体目录</strong>
-              <button type="button" class="pd-btn pd-btn--primary pd-btn--sm" id="pick-dir-btn">
-                + 选择本地文件夹
+              <strong data-i18n="customDirsTitle">Custom Font Folders</strong>
+              <button type="button" class="pd-btn pd-btn--primary pd-btn--sm" id="pick-dir-btn" data-i18n="pickFolder">
+                + Choose Folder
               </button>
             </div>
-            <p class="pd-muted">除操作系统默认字体目录外，你还可以添加任意本地文件夹，Agent 会自动递归扫描其中的 TTF / OTF / WOFF2 字体。</p>
+            <p class="pd-muted" data-i18n="customDirsDesc">Add any local folder in addition to OS font directories. Agent recursively scans TTF, OTF, and WOFF2 fonts.</p>
             <div class="pd-dir-input-row">
               <input
                 type="text"
                 class="pd-input pd-dir-input"
                 id="custom-dir-input"
-                placeholder="或直接输入本地文件夹路径，例如 ~/Fonts 或 /Users/name/MyFonts"
+                data-i18n-placeholder="customDirPlaceholder"
+                placeholder="Or enter a folder path, e.g. ~/Fonts"
               />
-              <button type="button" class="pd-btn pd-btn--sm" id="add-dir-btn">添加目录</button>
+              <button type="button" class="pd-btn pd-btn--sm" id="add-dir-btn" data-i18n="addDir">Add Folder</button>
             </div>
             <div class="pd-dir-feedback" id="dir-feedback" aria-live="polite"></div>
             <div class="pd-dir-list" id="custom-dirs-list"></div>
           </div>
 
-          <input type="search" class="pd-input" id="font-search" placeholder="搜索本机字体名称…" />
+          <input type="search" class="pd-input" id="font-search" data-i18n-placeholder="searchPlaceholder" placeholder="Search local font names…" />
           <div class="pd-font-list" id="font-list"></div>
         </section>
 
         <section class="pd-panel" id="tab-security">
           <header class="pd-head">
-            <h1>访问审计</h1>
-            <p>所有来自 PhotoDew 的本地字体请求均可在此实时查看与审计。</p>
+            <h1 data-i18n="auditTitle">Access Audit</h1>
+            <p data-i18n="auditDesc">All local font requests from PhotoDew are logged here in real time.</p>
           </header>
           <div class="pd-card">
-            <div class="pd-card__head"><strong>最近请求日志</strong></div>
+            <div class="pd-card__head"><strong data-i18n="recentLogs">Recent Request Log</strong></div>
             <div class="pd-audit-list" id="audit-list"></div>
           </div>
         </section>
       </main>
     </div>
+    <script src="i18n.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

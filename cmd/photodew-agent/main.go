@@ -14,6 +14,7 @@ import (
 	"github.com/Utteria/photodew-agent/internal/desktop"
 	"github.com/Utteria/photodew-agent/internal/fonts"
 	"github.com/Utteria/photodew-agent/internal/gui"
+	"github.com/Utteria/photodew-agent/internal/i18n"
 	"github.com/Utteria/photodew-agent/internal/server"
 )
 
@@ -57,6 +58,8 @@ func main() {
 	reg := fonts.NewRegistry(extra...)
 	addr := fmt.Sprintf("127.0.0.1:%d", *port)
 	srv := server.New(addr, *token, reg, gui.Assets())
+	sysLocale := i18n.DetectSystemLocale()
+	srv.Locale = sysLocale
 
 	endpoint := "http://" + addr
 	log.Printf("PhotoDew Agent v%s listening on %s", server.AgentVersion, endpoint)
@@ -81,10 +84,11 @@ func main() {
 	}()
 
 	if err := desktop.Run(desktop.Config{
-		Assets:   gui.Assets(),
-		Handler:  srv.Handler(),
-		Version:  server.AgentVersion,
-		Endpoint: addr,
+		Assets:        gui.Assets(),
+		Handler:       srv.Handler(),
+		Version:       server.AgentVersion,
+		Endpoint:      addr,
+		InitialLocale: sysLocale,
 		OnRescan: func() int {
 			return reg.Refresh()
 		},
@@ -93,6 +97,9 @@ func main() {
 		},
 		BindOpenURL: func(opener func(url string)) {
 			srv.OpenURL = opener
+		},
+		BindLocaleUpdater: func(updater func(locale string)) {
+			srv.OnLocaleChange = updater
 		},
 	}); err != nil {
 		log.Fatalf("desktop app exited: %v", err)
