@@ -203,13 +203,20 @@ async function run() {
     const moreText1 = await page.textContent('#catalog-load-more');
     assert(moreText1.includes('30 /'), `Expected progress label on Load More, got: ${moreText1}`);
 
-    await page.click('#catalog-load-more');
-    await page.waitForFunction(() => document.querySelectorAll('#catalog-list .pd-catalog-card').length === 60);
+    // Scroll .pd-main to bottom -> infinite scroll must auto-append next 30 fonts without clicking
+    await page.evaluate(() => {
+      const m = document.querySelector('.pd-main');
+      if (m) m.scrollTop = m.scrollHeight;
+    });
+    await page.waitForFunction(() => document.querySelectorAll('#catalog-list .pd-catalog-card').length >= 60, {
+      timeout: 8000,
+    });
+    const loadedCount = await page.locator('#catalog-list .pd-catalog-card').count();
     const uniqueIds = await page.evaluate(() => {
       const ids = [...document.querySelectorAll('#catalog-list .pd-catalog-card')].map((el) => el.dataset.fontId);
       return new Set(ids).size;
     });
-    assert.equal(uniqueIds, 60, 'Load More must append 30 distinct new fonts without duplicates');
+    assert.equal(uniqueIds, loadedCount, 'Infinite scroll must append distinct new fonts without duplicates');
 
     // Fixed specimen preview + font size slider
     const previewSample = await page.textContent('#catalog-list .pd-catalog-card__preview');

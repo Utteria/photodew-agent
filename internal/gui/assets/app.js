@@ -565,11 +565,23 @@ document.getElementById('local-size-slider')?.addEventListener('input', (e) => {
     el.style.fontSize = `${val}px`;
   });
 });
-document.getElementById('fonts-load-more')?.addEventListener('click', () => {
+function loadMoreLocalFonts() {
+  const moreBtn = document.getElementById('fonts-load-more');
+  if (!moreBtn || moreBtn.hidden) return;
   const prevLimit = localFontsLimit;
   localFontsLimit += 40;
   renderFonts(document.getElementById('font-search').value, prevLimit);
-});
+}
+
+function loadMoreCatalogFonts() {
+  const moreBtn = document.getElementById('catalog-load-more');
+  if (!moreBtn || moreBtn.hidden || !catalogLoaded) return;
+  const prevLimit = catalogLimit;
+  catalogLimit += 30;
+  renderCatalog(prevLimit);
+}
+
+document.getElementById('fonts-load-more')?.addEventListener('click', loadMoreLocalFonts);
 document.getElementById('pick-dir-btn').addEventListener('click', () => void pickCustomDir());
 document.getElementById('add-dir-btn').addEventListener('click', () => {
   void addCustomDir(document.getElementById('custom-dir-input').value);
@@ -1212,11 +1224,36 @@ document.getElementById('catalog-size-slider')?.addEventListener('input', (e) =>
     el.style.fontSize = `${val}px`;
   });
 });
-document.getElementById('catalog-load-more')?.addEventListener('click', () => {
-  const prevLimit = catalogLimit;
-  catalogLimit += 30;
-  renderCatalog(prevLimit);
-});
+document.getElementById('catalog-load-more')?.addEventListener('click', loadMoreCatalogFonts);
+
+function setupInfiniteScroll() {
+  const scrollRoot = document.querySelector('.pd-main');
+  const localMoreBtn = document.getElementById('fonts-load-more');
+  const catalogMoreBtn = document.getElementById('catalog-load-more');
+  if (!scrollRoot) return;
+
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        if (entry.target === localMoreBtn && document.getElementById('tab-fonts')?.classList.contains('is-active')) {
+          loadMoreLocalFonts();
+        } else if (
+          entry.target === catalogMoreBtn &&
+          document.getElementById('tab-catalog')?.classList.contains('is-active')
+        ) {
+          loadMoreCatalogFonts();
+        }
+      }
+    },
+    { root: scrollRoot, rootMargin: '280px 0px' },
+  );
+
+  if (localMoreBtn) observer.observe(localMoreBtn);
+  if (catalogMoreBtn) observer.observe(catalogMoreBtn);
+}
+
+setupInfiniteScroll();
 
 setupLocalePicker();
 setupTabs();
