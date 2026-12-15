@@ -54,15 +54,17 @@ type InstalledRecord struct {
 }
 
 type Manager struct {
-	mu          sync.RWMutex
-	installMu   sync.Mutex
-	mirrorBase  string
-	installRoot string
-	recordPath  string
-	client      *http.Client
-	cached      *CatalogResponse
-	cachedAt    time.Time
-	installed   map[string]InstalledRecord
+	mu               sync.RWMutex
+	installMu        sync.Mutex
+	mirrorBase       string
+	installRoot      string
+	recordPath       string
+	client           *http.Client
+	cached           *CatalogResponse
+	cachedAt         time.Time
+	cachedOfficial   []OfficialFont
+	cachedOfficialAt time.Time
+	installed        map[string]InstalledRecord
 }
 
 func defaultInstallRoot() string {
@@ -189,6 +191,39 @@ func (m *Manager) FetchCatalog(force bool) (*CatalogResponse, error) {
 	m.cachedAt = time.Now()
 	m.mu.Unlock()
 	return &cat, nil
+}
+
+// FetchOfficialFonts fetches the cloud-updated Tier-2 Official Commercial-Free directory
+// from mirrorBase/official.json, falling back gracefully to CuratedOfficialFonts() when offline.
+func (m *Manager) FetchOfficialFonts(force bool) []OfficialFont {
+	m.mu.RLock()
+	if !force && len(m.cachedOfficial) > 0 && time.Since(m.cachedOfficialAt) < 6*time.Hour {
+		out := make([]OfficialFont, len(m.cachedOfficial))
+		copy(out, m.cachedOfficial)
+		m.mu.RUnlock()
+		return out
+	}
+	m.mu.RUnlock()
+
+	resp, err := m.client.Get(m.mirrorBase + "/official.json")
+	if err != nil {
+		return CuratedOfficialFonts()
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return CuratedOfficialFonts()
+	}
+	var payload struct {
+		Fonts []OfficialFont `json:"fonts"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&payload); err != nil || len(payload.Fonts) == 0 {
+		return CuratedOfficialFonts()
+	}
+	m.mu.Lock()
+	m.cachedOfficial = payload.Fonts
+	m.cachedOfficialAt = time.Now()
+	m.mu.Unlock()
+	return payload.Fonts
 }
 
 func pickInstallWeights(weights []int) []int {

@@ -543,7 +543,7 @@ func (s *Server) Handler() http.Handler {
 			"total":         cat.Total,
 			"mirrorBase":    cat.MirrorBase,
 			"fonts":         cat.Fonts,
-			"officialFonts": catalog.CuratedOfficialFonts(),
+			"officialFonts": s.Catalog.FetchOfficialFonts(force),
 			"installedIds":  s.Catalog.InstalledIDs(),
 		})
 	})

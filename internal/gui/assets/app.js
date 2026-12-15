@@ -557,7 +557,7 @@ async function ensurePreviewFaceLoaded(font, sampleText) {
     const weights = font.weights || [400];
     const prefWeight = weights.includes(400) ? 400 : weights[0] || 400;
     const url = `${catalogMirrorBase}/preview/${encodeURIComponent(font.id)}.woff2?family=${encodeURIComponent(font.family)}&weight=${prefWeight}&text=${encodeURIComponent(snippet)}`;
-    const face = new FontFace(faceName, `url("${url}") format("woff2")`);
+    const face = new FontFace(faceName, `url("${url}")`);
     const loaded = await face.load();
     document.fonts.add(loaded);
     loadedPreviewFaces.set(key, faceName);

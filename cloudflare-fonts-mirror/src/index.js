@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: MIT
-// Cloudflare Worker + R2 Read-Through Global Font Mirror for fonts.photodew.com
+// Cloudflare Worker + R2 Read-Through Global Multi-Source Font Mirror for fonts.photodew.com
+// Supports:
+//   - Google Fonts (1,995+ open-source fonts)
+//   - Fontsource Independent Open-Source Foundries (260+ fonts: Velvetyne, Collletttivo, League, SIL, etc.)
+//   - Direct GitHub Releases Open-Source Superstars (LXGW WenKai, Smiley Sans, Pretendard, Wanted Sans, etc.)
+//   - Cloud-updated Tier-2 Official Commercial-Free Directory (/official.json)
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -11,6 +16,9 @@ const CORS_HEADERS = {
 const MODERN_UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 const LEGACY_UA = 'Mozilla/5.0';
+
+let memCatalog = null;
+let memCatalogAt = 0;
 
 async function sha256Hex(buffer) {
   const digest = await crypto.subtle.digest('SHA-256', buffer);
@@ -24,11 +32,15 @@ function respond(body, status = 200, extraHeaders = {}) {
   });
 }
 
-async function resolveCatalogFamily(env, id) {
-  const obj = await env.FONTS_BUCKET.get('catalog.json');
-  if (!obj) return null;
-  const catalog = await obj.json();
-  return (catalog.fonts || []).find((f) => f.id === id) || null;
+async function resolveCatalogEntry(env, id) {
+  const now = Date.now();
+  if (!memCatalog || now - memCatalogAt > 5 * 60 * 1000) {
+    const obj = await env.FONTS_BUCKET.get('catalog.json');
+    if (!obj) return null;
+    memCatalog = await obj.json();
+    memCatalogAt = now;
+  }
+  return (memCatalog.fonts || []).find((f) => f.id === id) || null;
 }
 
 function extractWoff2Url(css) {
@@ -56,7 +68,6 @@ async function fetchGoogleCss(family, weight, sampleText, ua) {
   }
   attempts.push({ spec: family, text: sampleText });
   if (sampleText) {
-    // Fallback without text subset if the font lacks glyphs for the requested sampleText.
     if (weight) attempts.push({ spec: `${family}:wght@${weight}`, text: '' });
     attempts.push({ spec: family, text: '' });
   }
@@ -75,21 +86,110 @@ async function fetchGoogleCss(family, weight, sampleText, ua) {
   return null;
 }
 
+function pickWeight(entry, requested) {
+  const weights = Array.isArray(entry?.weights) && entry.weights.length > 0 ? entry.weights.map(String) : ['400'];
+  if (requested && weights.includes(requested)) return requested;
+  if (weights.includes('400')) return '400';
+  return weights[0];
+}
+
+function contentTypeForUrl(u, fallback = 'font/ttf') {
+  const lower = String(u || '').toLowerCase();
+  if (lower.endsWith('.woff2')) return 'font/woff2';
+  if (lower.endsWith('.otf')) return 'font/otf';
+  if (lower.endsWith('.ttf')) return 'font/ttf';
+  return fallback;
+}
+
+async function resolveFontsourceUrls(id, requestedWeight, preferredSubset) {
+  const res = await fetch(`https://api.fontsource.org/v1/fonts/${encodeURIComponent(id)}`);
+  if (!res.ok) return null;
+  const meta = await res.json();
+  const variants = meta.variants || {};
+  const availWeights = Object.keys(variants);
+  if (availWeights.length === 0) return null;
+  const weightKey =
+    (requestedWeight && variants[requestedWeight] ? requestedWeight : null) ||
+    (variants['400'] ? '400' : availWeights[0]);
+  const styles = variants[weightKey] || {};
+  const subsetMap = styles.normal || Object.values(styles)[0] || {};
+  const subsetKey =
+    (preferredSubset && subsetMap[preferredSubset] ? preferredSubset : null) ||
+    (meta.defSubset && subsetMap[meta.defSubset] ? meta.defSubset : null) ||
+    (subsetMap.latin ? 'latin' : Object.keys(subsetMap)[0]);
+  if (!subsetKey || !subsetMap[subsetKey]?.url) return null;
+  return subsetMap[subsetKey].url;
+}
+
 async function handlePreviewWoff2(env, id, url) {
-  const familyParam = url.searchParams.get('family') || '';
+  const entry = await resolveCatalogEntry(env, id);
+  const family = url.searchParams.get('family') || entry?.family || '';
   const weightParam = url.searchParams.get('weight') || '';
   const sampleText = (url.searchParams.get('text') || '').slice(0, 80);
-  let family = familyParam;
-  let fallbackWeight = /^[1-9]00$/.test(weightParam) ? weightParam : '';
-  if (!family) {
-    const entry = await resolveCatalogFamily(env, id);
-    if (!entry) return respond('Font not found', 404);
-    family = entry.family;
-    if (!fallbackWeight && Array.isArray(entry.weights) && entry.weights.length > 0) {
-      fallbackWeight = entry.weights.includes(400) ? '400' : String(entry.weights[0]);
+  if (!family && !entry) return respond('Font not found', 404);
+
+  const source = entry?.source || 'google';
+  const prefWeight = pickWeight(entry, /^[1-9]00$/.test(weightParam) ? weightParam : '');
+
+  // Source 2: Fontsource independent open-source foundries (exact URL via Fontsource detail API)
+  if (source === 'fontsource') {
+    const subset = entry.defSubset || 'latin';
+    const r2Key = `previews/${id}/fs-${subset}-${prefWeight}.woff2`;
+    const cached = await env.FONTS_BUCKET.get(r2Key);
+    if (cached) {
+      return respond(cached.body, 200, {
+        'Content-Type': 'font/woff2',
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'X-Cache': 'HIT',
+      });
     }
+    const urls = await resolveFontsourceUrls(id, prefWeight, subset);
+    const upstream = urls?.woff2 || urls?.woff || urls?.ttf;
+    if (!upstream) return respond('Upstream Fontsource preview unavailable', 502);
+    const fontRes = await fetch(upstream);
+    if (!fontRes.ok) return respond('Upstream Fontsource preview fetch failed', 502);
+    const buf = await fontRes.arrayBuffer();
+    const ct = contentTypeForUrl(upstream, 'font/woff2');
+    await env.FONTS_BUCKET.put(r2Key, buf, {
+      httpMetadata: { contentType: ct, cacheControl: 'public, max-age=31536000, immutable' },
+    });
+    return respond(buf, 200, {
+      'Content-Type': ct,
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      'X-Cache': 'MISS',
+    });
   }
 
+  // Source 3: Direct GitHub Releases open-source superstars (cached TTF/OTF preview)
+  if (source === 'direct' && entry?.files) {
+    const fileUrl = entry.files[prefWeight] || Object.values(entry.files)[0];
+    if (!fileUrl) return respond('No direct preview file', 404);
+    const ct = contentTypeForUrl(fileUrl, 'font/ttf');
+    const r2Key = `ttf/${id}/${prefWeight}.ttf`;
+    const cached = await env.FONTS_BUCKET.get(r2Key);
+    if (cached) {
+      return respond(cached.body, 200, {
+        'Content-Type': cached.httpMetadata?.contentType || ct,
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'X-Cache': 'HIT',
+      });
+    }
+    const fontRes = await fetch(fileUrl);
+    if (!fontRes.ok) return respond('Upstream direct preview unavailable', 502);
+    const buf = await fontRes.arrayBuffer();
+    const sha = await sha256Hex(buf);
+    await env.FONTS_BUCKET.put(r2Key, buf, {
+      httpMetadata: { contentType: ct, cacheControl: 'public, max-age=31536000, immutable' },
+      customMetadata: { sha256: sha, family, weight: prefWeight },
+    });
+    return respond(buf, 200, {
+      'Content-Type': ct,
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      'X-Cache': 'MISS',
+    });
+  }
+
+  // Source 1: Google Fonts CSS2 dynamic woff2 subset
   const textKey = sampleText ? await sha256Hex(new TextEncoder().encode(sampleText)) : 'default';
   const r2Key = `previews/${id}/${textKey.slice(0, 16)}.woff2`;
 
@@ -102,12 +202,10 @@ async function handlePreviewWoff2(env, id, url) {
     });
   }
 
-  let css = await fetchGoogleCss(family, fallbackWeight, sampleText, MODERN_UA);
-  if (!css) {
-    // Some fonts lack weight 400 (e.g. Sunflower [300,500,700], Buda [300], Coda Caption [800]).
-    const entry = await resolveCatalogFamily(env, id);
-    const firstW = entry && Array.isArray(entry.weights) && entry.weights.length > 0 ? String(entry.weights[0]) : '';
-    if (firstW && firstW !== fallbackWeight) {
+  let css = await fetchGoogleCss(family, prefWeight, sampleText, MODERN_UA);
+  if (!css && entry && Array.isArray(entry.weights) && entry.weights.length > 0) {
+    const firstW = String(entry.weights[0]);
+    if (firstW !== prefWeight) {
       css = await fetchGoogleCss(family, firstW, sampleText, MODERN_UA);
     }
   }
@@ -131,13 +229,9 @@ async function handlePreviewWoff2(env, id, url) {
 }
 
 async function handleDownloadTtf(env, id, weight, url) {
-  const familyParam = url.searchParams.get('family') || '';
-  let family = familyParam;
-  if (!family) {
-    const entry = await resolveCatalogFamily(env, id);
-    if (!entry) return respond('Font not found', 404);
-    family = entry.family;
-  }
+  const entry = await resolveCatalogEntry(env, id);
+  const family = url.searchParams.get('family') || entry?.family || '';
+  if (!family && !entry) return respond('Font not found', 404);
 
   const safeWeight = /^[1-9]00$/.test(weight) ? weight : '400';
   const r2Key = `ttf/${id}/${safeWeight}.ttf`;
@@ -145,30 +239,44 @@ async function handleDownloadTtf(env, id, weight, url) {
   const cached = await env.FONTS_BUCKET.get(r2Key);
   if (cached) {
     return respond(cached.body, 200, {
-      'Content-Type': 'font/ttf',
+      'Content-Type': cached.httpMetadata?.contentType || 'font/ttf',
       'Cache-Control': 'public, max-age=31536000, immutable',
       'X-Font-SHA256': cached.customMetadata?.sha256 || '',
       'X-Cache': 'HIT',
     });
   }
 
-  const css = await fetchGoogleCss(family, safeWeight, '', LEGACY_UA);
-  if (!css) return respond('Upstream TTF unavailable', 502);
-  const fontUrl = extractTtfUrl(css);
-  if (!fontUrl) return respond('No installable TTF found', 404);
+  const source = entry?.source || 'google';
+  let fontUrl = null;
+
+  if (source === 'fontsource') {
+    const subset = entry.defSubset || 'latin';
+    const w = pickWeight(entry, safeWeight);
+    const urls = await resolveFontsourceUrls(id, w, subset);
+    fontUrl = urls?.ttf || null;
+  } else if (source === 'direct' && entry?.files) {
+    fontUrl = entry.files[safeWeight] || entry.files[pickWeight(entry, safeWeight)] || Object.values(entry.files)[0];
+  } else {
+    const css = await fetchGoogleCss(family, safeWeight, '', LEGACY_UA);
+    if (!css) return respond('Upstream TTF unavailable', 502);
+    fontUrl = extractTtfUrl(css);
+  }
+
+  if (!fontUrl) return respond('No installable font found', 404);
 
   const fontRes = await fetch(fontUrl);
-  if (!fontRes.ok) return respond('Upstream TTF download failed', 502);
+  if (!fontRes.ok) return respond('Upstream font download failed', 502);
   const buf = await fontRes.arrayBuffer();
   const sha = await sha256Hex(buf);
+  const ct = contentTypeForUrl(fontUrl, 'font/ttf');
 
   await env.FONTS_BUCKET.put(r2Key, buf, {
-    httpMetadata: { contentType: 'font/ttf', cacheControl: 'public, max-age=31536000, immutable' },
+    httpMetadata: { contentType: ct, cacheControl: 'public, max-age=31536000, immutable' },
     customMetadata: { sha256: sha, family, weight: safeWeight },
   });
 
   return respond(buf, 200, {
-    'Content-Type': 'font/ttf',
+    'Content-Type': ct,
     'Cache-Control': 'public, max-age=31536000, immutable',
     'X-Font-SHA256': sha,
     'X-Cache': 'MISS',
@@ -188,7 +296,7 @@ export default {
     const path = url.pathname;
 
     if (path === '/' || path === '/health') {
-      return respond(JSON.stringify({ ok: true, service: 'photodew-fonts-mirror' }), 200, {
+      return respond(JSON.stringify({ ok: true, service: 'photodew-fonts-mirror', version: 2 }), 200, {
         'Content-Type': 'application/json; charset=utf-8',
       });
     }
@@ -198,7 +306,16 @@ export default {
       if (!obj) return respond('Catalog not synced yet', 503);
       return respond(obj.body, 200, {
         'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'public, max-age=3600',
+        'Cache-Control': 'public, max-age=1800',
+      });
+    }
+
+    if (path === '/official.json') {
+      const obj = await env.FONTS_BUCKET.get('official.json');
+      if (!obj) return respond('Official directory not synced yet', 503);
+      return respond(obj.body, 200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'public, max-age=1800',
       });
     }
 

@@ -178,6 +178,9 @@ async function run() {
     await page.uncheck('#catalog-only-variable');
 
     // Verify at least one real woff2 preview succeeded with HTTP 200
+    for (let i = 0; i < 20 && preview200Urls.length === 0; i += 1) {
+      await page.waitForTimeout(250);
+    }
     assert(preview200Urls.length >= 1, 'Expected at least one live /preview/*.woff2 HTTP 200 response');
     console.log(`[PASS] 4. Free Fonts: Load More (30->60 unique), live tester, slider, search, ${preview200Urls.length} live woff2 previews`);
 
