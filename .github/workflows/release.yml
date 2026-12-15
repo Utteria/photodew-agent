@@ -61,7 +61,65 @@ jobs:
           mkdir -p dmg-stage
           cp -R "$APP_DIR" dmg-stage/
           ln -s /Applications dmg-stage/Applications
-          hdiutil create -volname "PhotoDew Agent" -srcfolder dmg-stage -ov -format UDZO "dist/PhotoDew-Agent-macos-${{ matrix.goarch }}.dmg"
+
+      - name: Sign & Notarize macOS .app and .dmg (${{ matrix.goarch }})
+        env:
+          APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          DMG_PATH="dist/PhotoDew-Agent-macos-${{ matrix.goarch }}.dmg"
+          APP_PATH="dmg-stage/PhotoDew Agent.app"
+
+          if [ -n "$APPLE_CERT_P12_BASE64" ]; then
+            echo "Importing Developer ID Application certificate..."
+            KEYCHAIN_PATH="$RUNNER_TEMP/photodew-signing.keychain-db"
+            KEYCHAIN_PASS="$(openssl rand -hex 16)"
+            CERT_PATH="$RUNNER_TEMP/developer-id.p12"
+
+            echo "$APPLE_CERT_P12_BASE64" | base64 --decode > "$CERT_PATH"
+            security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+            security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            security import "$CERT_PATH" -P "$APPLE_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+            security list-keychain -d user -s "$KEYCHAIN_PATH"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+
+            SIGN_IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | awk -F\" '/Developer ID Application/ {print $2; exit}')"
+            if [ -z "$SIGN_IDENTITY" ]; then
+              echo "::error::No 'Developer ID Application' identity found in APPLE_CERT_P12_BASE64"
+              exit 1
+            fi
+            echo "Signing .app with: $SIGN_IDENTITY"
+            codesign --force --deep --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP_PATH"
+            codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+          else
+            echo "::warning::APPLE_CERT_P12_BASE64 not set; building unsigned .dmg"
+          fi
+
+          hdiutil create -volname "PhotoDew Agent" -srcfolder dmg-stage -ov -format UDZO "$DMG_PATH"
+
+          if [ -n "$APPLE_CERT_P12_BASE64" ]; then
+            codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG_PATH"
+            codesign --verify --verbose=2 "$DMG_PATH"
+
+            if [ -n "$APPLE_ID" ] && [ -n "$APPLE_TEAM_ID" ] && [ -n "$APPLE_APP_SPECIFIC_PASSWORD" ]; then
+              echo "Submitting .dmg for Apple Notarization..."
+              xcrun notarytool submit "$DMG_PATH" \
+                --apple-id "$APPLE_ID" \
+                --team-id "$APPLE_TEAM_ID" \
+                --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+                --wait
+              echo "Stapling notarization ticket to .dmg..."
+              xcrun stapler staple "$DMG_PATH"
+              xcrun stapler validate "$DMG_PATH"
+              spctl -a -t open --context context:primary-signature -v "$DMG_PATH"
+            else
+              echo "::warning::Notarization secrets incomplete; skipping notarytool"
+            fi
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: macos-${{ matrix.goarch }}
@@ -88,10 +146,11 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           go build -trimpath -ldflags="-s -w" -o "dist/photodew-agent.exe" ./cmd/photodew-agent
           Compress-Archive -Path "dist/photodew-agent.exe", "README.md", "LICENSE" -DestinationPath "dist/PhotoDew-Agent-windows-${{ matrix.goarch }}-portable.zip" -Force
+          $ver = if ($env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME.TrimStart('v') } else { '0.1.3' }
           $iss = @"
           [Setup]
           AppName=PhotoDew Agent
-          AppVersion=0.1.2
+          AppVersion=$ver
           DefaultDirName={autopf}\PhotoDew Agent
           DefaultGroupName=PhotoDew Agent
           SetupIconFile=assets\icon.ico
