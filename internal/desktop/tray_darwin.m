@@ -44,7 +44,8 @@ void pdTrayStart(const void *iconBytes, int iconLen, const char *statusText) {
       return;
     }
     gTrayDelegate = [[PDTrayDelegate alloc] init];
-    gStatusItem = [[NSStatusBar systemStatusBar] statusItemWithLength:NSSquareStatusItemLength];
+    gStatusItem = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
+    gStatusItem.visible = YES;
     NSStatusBarButton *btn = gStatusItem.button;
     if (btn != nil) {
       if (iconData != nil) {
@@ -52,6 +53,7 @@ void pdTrayStart(const void *iconBytes, int iconLen, const char *statusText) {
         [img setSize:NSMakeSize(18.0, 18.0)];
         [img setTemplate:NO];
         btn.image = img;
+        btn.imagePosition = NSImageOnly;
       } else {
         btn.title = @"PD";
       }
