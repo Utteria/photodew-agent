@@ -37,7 +37,26 @@ func TestNormalizeAndFallback(t *testing.T) {
 	if s := TrayFor("zz-ZZ"); s.OpenWindow != "Open PhotoDew Agent" {
 		t.Errorf("expected English fallback tray strings, got %+v", s)
 	}
-	if s := TrayFor("tr-TR"); s.OpenWindow != "Open PhotoDew Agent" {
-		t.Errorf("expected English fallback for tier-2 tray strings, got %+v", s)
+	if s := TrayFor("tr-TR"); s.OpenWindow == "Open PhotoDew Agent" {
+		t.Errorf("expected Turkish tray strings, got English fallback: %+v", s)
+	}
+
+	// Strict 100% 36-locale coverage check for native tray strings.
+	if len(trayCatalog) != len(supportedCodes) {
+		t.Fatalf("trayCatalog has %d locales, expected all %d supported locales", len(trayCatalog), len(supportedCodes))
+	}
+	for _, code := range supportedCodes {
+		entry, ok := trayCatalog[code]
+		if !ok {
+			t.Errorf("missing trayCatalog entry for locale %q", code)
+			continue
+		}
+		if entry.RunningPrefix == "" || entry.OpenWindow == "" || entry.RescanFonts == "" ||
+			entry.OpenEditor == "" || entry.Quit == "" || entry.PickDirTitle == "" {
+			t.Errorf("incomplete tray strings for locale %q: %+v", code, entry)
+		}
+		if code != LocaleEN && entry.OpenWindow == trayCatalog[LocaleEN].OpenWindow {
+			t.Errorf("locale %q OpenWindow appears untranslated", code)
+		}
 	}
 }

@@ -1,62 +1,48 @@
 # PhotoDew Agent
 
-Open-source, cross-platform local companion agent for [PhotoDew](https://photodew.com) written in pure Go (inspired by Figma Agent & Magpie).
+Open-source, cross-platform native desktop companion app for [PhotoDew](https://photodew.com) built with **Go + Wails v2**.
 
-**PhotoDew Agent** bridges your local operating system resources—starting with **all installed system fonts**—to `photodew.com` over `127.0.0.1` with **zero cloud upload and zero telemetry**.
-
-## Why Open Source?
-
-PhotoDew's core promise is **100% local processing**. By keeping `PhotoDew Agent` 100% MIT-licensed and auditable, anyone can inspect every line of code, verify that it binds strictly to `127.0.0.1`, enforces strict Origin allowlists + pairing tokens, and builds cleanly from source.
+**PhotoDew Agent** bridges your local system fonts and custom font folders directly to `photodew.com` over `127.0.0.1:43123` with **zero cloud upload and zero telemetry**, and includes a curated global commercial-free font manager.
 
 ## Features
 
-- **Cross-Platform Single Binary** (`CGO_ENABLED=0`): macOS (Apple Silicon & Intel), Windows (x64 & ARM64), Linux (x64 & ARM64).
-- **Automatic OS Font Discovery**: Scans macOS, Windows, and Linux system + user font folders, parses TrueType/OpenType metadata (`golang.org/x/image/font/sfnt`), and streams font files safely by opaque `fontRef` (filesystem paths are never exposed).
-- **Embedded Local Dashboard**: Built-in PhotoDew Design System UI (`http://127.0.0.1:43123`) showing live pairing token, searchable system font preview, Origin allowlist, and real-time request audit log.
-- **Security First**:
-  - Loopback-only (`127.0.0.1:43123`), never `0.0.0.0`.
-  - Strict Origin allowlist (`photodew.com`, `beta.photodew.com`, `localhost`) + Chrome Private Network Access (`Access-Control-Allow-Private-Network: true`).
-  - Per-session random pairing token (`X-Photoia-Token`).
+- **Native Desktop App & Menu Bar Tray** — Wails v2 native window + native macOS menu bar status icon (hides to tray on close).
+- **Local Font Bridge & Family Preview** — Automatically scans OS font directories plus custom folders, groups styles into family cards with live font-file previews, weight switching, infinite scroll, and instant sync to `photodew.com`.
+- **Global Free Commercial Font Library**:
+  - **Tier 1 (One-Click Install)**: 2,000+ open-source fonts (`SIL OFL` / `Apache 2.0` / `MIT` / `UFL`) with global mirror acceleration, SHA-256 + SFNT validation, and atomic install/uninstall.
+  - **Tier 2 (Official Commercial-Free)**: Curated global foundry links (Fontshare, Alibaba PuHuiTi, HarmonyOS Sans, MiSans, LINE Seed, etc.) with zero third-party binary redistribution.
+- **Global Drag-and-Drop / ZIP Import & Downloads Auto-Detect** — Drop any `.ttf`, `.otf`, or `.zip` (streamed up to 1.5 GB with automatic TTF/OTF deduplication) anywhere in the window, or install newly downloaded font packages from `~/Downloads` in one click.
+- **100% 36-Locale i18n (GUI + Tray)** — Full native translations across all 36 PhotoDew locales including RTL (`ar`, `he`, `fa`).
+- **Privacy & Security by Design**:
+  - Binds strictly to `127.0.0.1:43123` (never exposed to LAN).
+  - Strict Origin allowlist for `/rpc` & `/fonts/`; `/api/*` local dashboard endpoints isolated strictly to local GUI origins.
+  - Filesystem paths are never exposed to web clients (opaque `fontRef` IDs only).
 
-## Installation
+## Install
 
-### macOS (Homebrew Cask)
-
+### macOS (Homebrew)
 ```bash
 brew install --cask utteria/tap/photodew-agent
 ```
 
-### Cross-platform CLI / Daemon (mise)
+### Direct Installers (macOS / Windows / Linux)
+Download signed & notarized installers from [GitHub Releases](https://github.com/Utteria/photodew-agent/releases/latest) or via PhotoDew's **Downloads** page at [photodew.com](https://photodew.com).
 
+### CLI / Headless Mode
 ```bash
-mise use -g github:Utteria/photodew-agent
+photodew-agent --headless --port 43123
+photodew-agent fonts
+photodew-agent version
 ```
 
-### Direct Installers
-
-Download signed & notarized installers directly from [GitHub Releases](https://github.com/Utteria/photodew-agent/releases/latest) or [photodew.com/agent](https://photodew.com/agent).
-
-## Quick Start
+## Development & Verification
 
 ```bash
-go run ./cmd/photodew-agent
-```
-
-### CLI Commands
-
-```bash
-# Start headless daemon (Linux servers / background)
-photodew-agent serve --port 43123
-
-# List all discovered local system fonts
-photodew-agent fonts list
-
-# Cross-compile for all platforms
-CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist/photodew-agent-darwin-arm64 ./cmd/photodew-agent
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/photodew-agent-windows-amd64.exe ./cmd/photodew-agent
-CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/photodew-agent-linux-amd64 ./cmd/photodew-agent
+# Run full pre-release gate (Go -race unit tests + native build + Playwright UI E2E,
+# including 36-locale 100% coverage & zero horizontal overflow layout assertions)
+bash scripts/verify-all.sh
 ```
 
 ## License
 
-MIT
+MIT — see [LICENSE](./LICENSE).

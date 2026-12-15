@@ -67,7 +67,6 @@ body {
 }
 
 .pd-brand { display: flex; align-items: center; gap: 10px; padding-inline: 6px; }
-.pd-brand__dot { width: 12px; height: 12px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
 .pd-brand__name { font-size: 14px; font-weight: 700; letter-spacing: -0.01em; }
 .pd-brand__ver { font-size: 11px; color: var(--muted); }
 
@@ -210,16 +209,6 @@ body {
   font-weight: 600;
 }
 
-.pd-local-card {
-  /* Inherits .pd-catalog-card layout cleanly without legacy row overrides */
-}
-
-.pd-chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
-.pd-chip {
-  padding: 4px 10px; border-radius: 999px;
-  background: var(--control); font-size: 12px; font-family: ui-monospace, monospace;
-}
-
 .pd-audit-list { display: flex; flex-direction: column; gap: 4px; font-family: ui-monospace, monospace; font-size: 12px; }
 .pd-audit-row {
   display: grid; grid-template-columns: 72px 150px 1fr 48px; gap: 8px;
@@ -227,8 +216,6 @@ body {
 }
 
 .pd-tester-card { gap: 10px; }
-.pd-tester-row { display: flex; align-items: center; gap: 10px; }
-.pd-tester-input { flex: 1 1 auto; min-width: 0; min-height: 36px; font-size: 13.5px; }
 .pd-size-ctrl {
   display: inline-flex; align-items: center; gap: 6px;
   font-size: 11.5px; color: var(--muted); white-space: nowrap;
