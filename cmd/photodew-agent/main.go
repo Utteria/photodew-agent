@@ -93,13 +93,13 @@ func main() {
 			return reg.Refresh()
 		},
 		BindDirPicker: func(picker func() (string, error)) {
-			srv.PickDir = picker
+			srv.SetPickDir(picker)
 		},
 		BindOpenURL: func(opener func(url string)) {
-			srv.OpenURL = opener
+			srv.SetOpenURL(opener)
 		},
 		BindLocaleUpdater: func(updater func(locale string)) {
-			srv.OnLocaleChange = updater
+			srv.SetOnLocaleChange(updater)
 		},
 	}); err != nil {
 		log.Fatalf("desktop app exited: %v", err)

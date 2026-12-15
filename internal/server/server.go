@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	AgentVersion    = "0.3.1"
+	AgentVersion    = "0.3.2"
 	ProtocolVersion = 1
 )
 
@@ -128,6 +128,61 @@ func (s *Server) AuditLog() []AuditEntry {
 	return out
 }
 
+func (s *Server) SetPickDir(fn func() (string, error)) {
+	s.mu.Lock()
+	s.PickDir = fn
+	s.mu.Unlock()
+}
+
+func (s *Server) SetOpenURL(fn func(url string)) {
+	s.mu.Lock()
+	s.OpenURL = fn
+	s.mu.Unlock()
+}
+
+func (s *Server) SetOnLocaleChange(fn func(locale string)) {
+	s.mu.Lock()
+	s.OnLocaleChange = fn
+	s.mu.Unlock()
+}
+
+func (s *Server) isLocalGUIOrigin(origin string) bool {
+	if origin == "" {
+		return true // Same-origin / native WebView / CLI
+	}
+	if origin == "http://"+s.Addr {
+		return true
+	}
+	// Wails v2 embedded asset server origins on macOS / Windows / Linux
+	if origin == "wails://wails.localhost" ||
+		strings.HasPrefix(origin, "wails://wails.localhost:") ||
+		origin == "http://wails.localhost" ||
+		strings.HasPrefix(origin, "http://wails.localhost:") {
+		return true
+	}
+	return false
+}
+
+func (s *Server) applyLocalGUIOnly(w http.ResponseWriter, r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if !s.isLocalGUIOrigin(origin) {
+		s.recordAudit(origin, r.Method+" "+r.URL.Path, http.StatusForbidden, "local dashboard api rejected external origin")
+		http.Error(w, "origin not allowed", http.StatusForbidden)
+		return false
+	}
+	if origin != "" {
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+		w.Header().Set("Vary", "Origin")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+	}
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return false
+	}
+	return true
+}
+
 func (s *Server) isOriginAllowed(origin string) bool {
 	if origin == "" {
 		return true // Same-origin / local UI / CLI calls
@@ -179,9 +234,9 @@ func (s *Server) checkToken(r *http.Request) bool {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
-	// Local Dashboard API (same-origin only, no Origin header or localhost).
+	// Local Dashboard API (strictly restricted to local Agent GUI / same-origin).
 	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
-		if !s.applyCORS(w, r) {
+		if !s.applyLocalGUIOnly(w, r) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -199,7 +254,7 @@ func (s *Server) Handler() http.Handler {
 	})
 
 	mux.HandleFunc("/api/font-dirs", func(w http.ResponseWriter, r *http.Request) {
-		if !s.applyCORS(w, r) {
+		if !s.applyLocalGUIOnly(w, r) {
 			return
 		}
 		switch r.Method {
@@ -248,18 +303,21 @@ func (s *Server) Handler() http.Handler {
 	})
 
 	mux.HandleFunc("/api/font-dirs/pick", func(w http.ResponseWriter, r *http.Request) {
-		if !s.applyCORS(w, r) {
+		if !s.applyLocalGUIOnly(w, r) {
 			return
 		}
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		if s.PickDir == nil {
+		s.mu.RLock()
+		pickDir := s.PickDir
+		s.mu.RUnlock()
+		if pickDir == nil {
 			writeJSON(w, http.StatusNotImplemented, map[string]any{"error": "native folder picker unavailable"})
 			return
 		}
-		dir, err := s.PickDir()
+		dir, err := pickDir()
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
@@ -287,7 +345,7 @@ func (s *Server) Handler() http.Handler {
 	})
 
 	mux.HandleFunc("/api/fonts", func(w http.ResponseWriter, r *http.Request) {
-		if !s.applyCORS(w, r) {
+		if !s.applyLocalGUIOnly(w, r) {
 			return
 		}
 		if r.Method == http.MethodPost {
@@ -299,21 +357,24 @@ func (s *Server) Handler() http.Handler {
 	})
 
 	mux.HandleFunc("/api/open-web", func(w http.ResponseWriter, r *http.Request) {
-		if !s.applyCORS(w, r) {
+		if !s.applyLocalGUIOnly(w, r) {
 			return
 		}
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		if s.OpenURL != nil {
-			s.OpenURL("https://photodew.com")
+		s.mu.RLock()
+		openURL := s.OpenURL
+		s.mu.RUnlock()
+		if openURL != nil {
+			openURL("https://photodew.com")
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})
 
 	mux.HandleFunc("/api/locale", func(w http.ResponseWriter, r *http.Request) {
-		if !s.applyCORS(w, r) {
+		if !s.applyLocalGUIOnly(w, r) {
 			return
 		}
 		if r.Method == http.MethodGet {
@@ -343,7 +404,7 @@ func (s *Server) Handler() http.Handler {
 	})
 
 	mux.HandleFunc("/api/catalog", func(w http.ResponseWriter, r *http.Request) {
-		if !s.applyCORS(w, r) {
+		if !s.applyLocalGUIOnly(w, r) {
 			return
 		}
 		if r.Method != http.MethodGet {
@@ -365,7 +426,7 @@ func (s *Server) Handler() http.Handler {
 	})
 
 	mux.HandleFunc("/api/catalog/install", func(w http.ResponseWriter, r *http.Request) {
-		if !s.applyCORS(w, r) {
+		if !s.applyLocalGUIOnly(w, r) {
 			return
 		}
 		if r.Method != http.MethodPost {
@@ -394,7 +455,7 @@ func (s *Server) Handler() http.Handler {
 	})
 
 	mux.HandleFunc("/api/catalog/uninstall", func(w http.ResponseWriter, r *http.Request) {
-		if !s.applyCORS(w, r) {
+		if !s.applyLocalGUIOnly(w, r) {
 			return
 		}
 		if r.Method != http.MethodPost {

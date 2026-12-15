@@ -31,14 +31,63 @@ async function resolveCatalogFamily(env, id) {
   return (catalog.fonts || []).find((f) => f.id === id) || null;
 }
 
+function extractWoff2Url(css) {
+  const withFormat = css.match(/url\((https:\/\/fonts\.gstatic\.com\/[^)]+)\)\s*format\(['"]woff2['"]\)/);
+  if (withFormat) return withFormat[1];
+  const withExt = css.match(/url\((https:\/\/fonts\.gstatic\.com\/[^)]+\.woff2)\)/);
+  if (withExt) return withExt[1];
+  const generic = css.match(/url\((https:\/\/fonts\.gstatic\.com\/[^)]+)\)/);
+  return generic ? generic[1] : null;
+}
+
+function extractTtfUrl(css) {
+  const withExt = css.match(/url\((https:\/\/fonts\.gstatic\.com\/[^)]+\.(?:ttf|otf))\)/);
+  if (withExt) return withExt[1];
+  const withFormat = css.match(/url\((https:\/\/fonts\.gstatic\.com\/[^)]+)\)\s*format\(['"](?:truetype|opentype)['"]\)/);
+  if (withFormat) return withFormat[1];
+  const generic = css.match(/url\((https:\/\/fonts\.gstatic\.com\/[^)]+)\)/);
+  return generic ? generic[1] : null;
+}
+
+async function fetchGoogleCss(family, weight, sampleText, ua) {
+  const attempts = [];
+  if (weight) {
+    attempts.push({ spec: `${family}:wght@${weight}`, text: sampleText });
+  }
+  attempts.push({ spec: family, text: sampleText });
+  if (sampleText) {
+    // Fallback without text subset if the font lacks glyphs for the requested sampleText.
+    if (weight) attempts.push({ spec: `${family}:wght@${weight}`, text: '' });
+    attempts.push({ spec: family, text: '' });
+  }
+
+  for (const att of attempts) {
+    const cssUrl = new URL('https://fonts.googleapis.com/css2');
+    cssUrl.searchParams.set('family', att.spec);
+    if (att.text) cssUrl.searchParams.set('text', att.text);
+    const res = await fetch(cssUrl.toString(), { headers: { 'User-Agent': ua } });
+    if (!res.ok) continue;
+    const css = await res.text();
+    if (css.includes('fonts.gstatic.com/')) {
+      return css;
+    }
+  }
+  return null;
+}
+
 async function handlePreviewWoff2(env, id, url) {
   const familyParam = url.searchParams.get('family') || '';
+  const weightParam = url.searchParams.get('weight') || '';
   const sampleText = (url.searchParams.get('text') || '').slice(0, 80);
   let family = familyParam;
+  let fallbackWeight = /^[1-9]00$/.test(weightParam) ? weightParam : '';
   if (!family) {
     const entry = await resolveCatalogFamily(env, id);
     if (!entry) return respond('Font not found', 404);
     family = entry.family;
+    if (!fallbackWeight && Array.isArray(entry.weights) && entry.weights.length > 0) {
+      fallbackWeight = entry.weights.includes(400) ? '400' : String(entry.weights[0]);
+    }
   }
 
   const textKey = sampleText ? await sha256Hex(new TextEncoder().encode(sampleText)) : 'default';
@@ -53,17 +102,20 @@ async function handlePreviewWoff2(env, id, url) {
     });
   }
 
-  const cssUrl = new URL('https://fonts.googleapis.com/css2');
-  cssUrl.searchParams.set('family', `${family}:wght@400`);
-  if (sampleText) cssUrl.searchParams.set('text', sampleText);
+  let css = await fetchGoogleCss(family, fallbackWeight, sampleText, MODERN_UA);
+  if (!css) {
+    // Some fonts lack weight 400 (e.g. Sunflower [300,500,700], Buda [300], Coda Caption [800]).
+    const entry = await resolveCatalogFamily(env, id);
+    const firstW = entry && Array.isArray(entry.weights) && entry.weights.length > 0 ? String(entry.weights[0]) : '';
+    if (firstW && firstW !== fallbackWeight) {
+      css = await fetchGoogleCss(family, firstW, sampleText, MODERN_UA);
+    }
+  }
+  if (!css) return respond('Upstream preview unavailable', 502);
+  const fontUrl = extractWoff2Url(css);
+  if (!fontUrl) return respond('No woff2 preview found', 404);
 
-  const cssRes = await fetch(cssUrl.toString(), { headers: { 'User-Agent': MODERN_UA } });
-  if (!cssRes.ok) return respond('Upstream preview unavailable', 502);
-  const css = await cssRes.text();
-  const match = css.match(/url\((https:\/\/fonts\.gstatic\.com\/[^)]+\.woff2)\)/);
-  if (!match) return respond('No woff2 preview found', 404);
-
-  const fontRes = await fetch(match[1]);
+  const fontRes = await fetch(fontUrl);
   if (!fontRes.ok) return respond('Upstream font fetch failed', 502);
   const buf = await fontRes.arrayBuffer();
 
@@ -100,16 +152,12 @@ async function handleDownloadTtf(env, id, weight, url) {
     });
   }
 
-  const cssUrl = new URL('https://fonts.googleapis.com/css2');
-  cssUrl.searchParams.set('family', `${family}:wght@${safeWeight}`);
+  const css = await fetchGoogleCss(family, safeWeight, '', LEGACY_UA);
+  if (!css) return respond('Upstream TTF unavailable', 502);
+  const fontUrl = extractTtfUrl(css);
+  if (!fontUrl) return respond('No installable TTF found', 404);
 
-  const cssRes = await fetch(cssUrl.toString(), { headers: { 'User-Agent': LEGACY_UA } });
-  if (!cssRes.ok) return respond('Upstream TTF unavailable', 502);
-  const css = await cssRes.text();
-  const match = css.match(/url\((https:\/\/fonts\.gstatic\.com\/[^)]+\.(?:ttf|otf))\)/);
-  if (!match) return respond('No installable TTF found', 404);
-
-  const fontRes = await fetch(match[1]);
+  const fontRes = await fetch(fontUrl);
   if (!fontRes.ok) return respond('Upstream TTF download failed', 502);
   const buf = await fontRes.arrayBuffer();
   const sha = await sha256Hex(buf);

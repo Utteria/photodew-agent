@@ -45,15 +45,17 @@ type CatalogResponse struct {
 }
 
 type InstalledRecord struct {
-	ID          string   `json:"id"`
-	Family      string   `json:"family"`
-	License     string   `json:"license"`
-	Files       []string `json:"files"`
-	InstalledAt string   `json:"installedAt"`
+	ID            string   `json:"id"`
+	Family        string   `json:"family"`
+	License       string   `json:"license"`
+	Files         []string `json:"files"`
+	RegistryNames []string `json:"registryNames,omitempty"`
+	InstalledAt   string   `json:"installedAt"`
 }
 
 type Manager struct {
 	mu          sync.RWMutex
+	installMu   sync.Mutex
 	mirrorBase  string
 	installRoot string
 	recordPath  string
@@ -113,7 +115,25 @@ func (m *Manager) loadInstalled() {
 	if err := json.Unmarshal(data, &records); err != nil || records == nil {
 		return
 	}
+	// Prune records whose font files were manually deleted from disk.
+	pruned := false
+	for id, rec := range records {
+		anyExists := false
+		for _, f := range rec.Files {
+			if _, statErr := os.Stat(f); statErr == nil {
+				anyExists = true
+				break
+			}
+		}
+		if len(rec.Files) > 0 && !anyExists {
+			delete(records, id)
+			pruned = true
+		}
+	}
 	m.installed = records
+	if pruned {
+		m.saveInstalledLocked()
+	}
 }
 
 func (m *Manager) saveInstalledLocked() {
@@ -202,6 +222,10 @@ func (m *Manager) Install(id string) (InstalledRecord, error) {
 	if !safeIDPattern.MatchString(id) {
 		return InstalledRecord{}, errors.New("invalid font id")
 	}
+
+	m.installMu.Lock()
+	defer m.installMu.Unlock()
+
 	cat, err := m.FetchCatalog(false)
 	if err != nil {
 		return InstalledRecord{}, err
@@ -217,26 +241,55 @@ func (m *Manager) Install(id string) (InstalledRecord, error) {
 		return InstalledRecord{}, fmt.Errorf("font %q not found in catalog", id)
 	}
 
-	destDir := filepath.Join(m.installRoot, id)
-	if err := os.MkdirAll(destDir, 0o755); err != nil {
-		return InstalledRecord{}, fmt.Errorf("create font directory: %w", err)
+	if err := os.MkdirAll(m.installRoot, 0o755); err != nil {
+		return InstalledRecord{}, fmt.Errorf("create font root: %w", err)
 	}
 
-	weights := pickInstallWeights(target.Weights)
-	installedFiles := make([]string, 0, len(weights))
+	destDir := filepath.Join(m.installRoot, id)
+	tmpDir := filepath.Join(m.installRoot, "."+id+".tmp")
+	_ = os.RemoveAll(tmpDir)
+	if err := os.MkdirAll(tmpDir, 0o755); err != nil {
+		return InstalledRecord{}, fmt.Errorf("create temp font directory: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = os.RemoveAll(tmpDir)
+		}
+	}()
 
-	for _, w := range weights {
+	weights := pickInstallWeights(target.Weights)
+	type downloadedWeight struct {
+		weight   int
+		fileName string
+	}
+	downloaded := make([]downloadedWeight, 0, len(weights))
+	var firstErr error
+
+	for idx, w := range weights {
 		dlURL := fmt.Sprintf("%s/download/%s/%d.ttf?family=%s", m.mirrorBase, id, w, url.QueryEscape(target.Family))
 		resp, err := m.client.Get(dlURL)
 		if err != nil {
-			return InstalledRecord{}, fmt.Errorf("download weight %d: %w", w, err)
+			if idx == 0 {
+				return InstalledRecord{}, fmt.Errorf("download weight %d: %w", w, err)
+			}
+			firstErr = err
+			continue
 		}
 		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 40<<20))
 		resp.Body.Close()
 		if readErr != nil {
-			return InstalledRecord{}, fmt.Errorf("read weight %d: %w", w, readErr)
+			if idx == 0 {
+				return InstalledRecord{}, fmt.Errorf("read weight %d: %w", w, readErr)
+			}
+			firstErr = readErr
+			continue
 		}
 		if resp.StatusCode != http.StatusOK {
+			// Tolerate missing secondary weights (e.g. 700) when primary weight succeeded.
+			if idx > 0 && len(downloaded) > 0 {
+				continue
+			}
 			return InstalledRecord{}, fmt.Errorf("mirror returned HTTP %d for weight %d", resp.StatusCode, w)
 		}
 
@@ -254,27 +307,49 @@ func (m *Manager) Install(id string) (InstalledRecord, error) {
 		}
 
 		fileName := fmt.Sprintf("%s-%d.ttf", id, w)
-		fullPath := filepath.Join(destDir, fileName)
-		if err := os.WriteFile(fullPath, body, 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(tmpDir, fileName), body, 0o644); err != nil {
 			return InstalledRecord{}, fmt.Errorf("write font file: %w", err)
 		}
-		installedFiles = append(installedFiles, fullPath)
-		registerUserFontOS(fmt.Sprintf("%s %d (PhotoDew)", target.Family, w), fullPath)
+		downloaded = append(downloaded, downloadedWeight{weight: w, fileName: fileName})
+	}
+
+	if len(downloaded) == 0 {
+		if firstErr != nil {
+			return InstalledRecord{}, firstErr
+		}
+		return InstalledRecord{}, errors.New("no font weights installed")
 	}
 
 	// Write license notice alongside installed fonts
 	licenseNote := fmt.Sprintf("Font: %s (%s)\nLicense: %s (Free for Commercial Use)\nInstalled via PhotoDew Agent from %s\n",
 		target.Family, target.ID, target.License, m.mirrorBase)
-	_ = os.WriteFile(filepath.Join(destDir, "LICENSE.txt"), []byte(licenseNote), 0o644)
+	_ = os.WriteFile(filepath.Join(tmpDir, "LICENSE.txt"), []byte(licenseNote), 0o644)
+
+	_ = os.RemoveAll(destDir)
+	if err := os.Rename(tmpDir, destDir); err != nil {
+		return InstalledRecord{}, fmt.Errorf("commit font directory: %w", err)
+	}
+	committed = true
+
+	installedFiles := make([]string, 0, len(downloaded))
+	registryNames := make([]string, 0, len(downloaded))
+	for _, item := range downloaded {
+		fullPath := filepath.Join(destDir, item.fileName)
+		installedFiles = append(installedFiles, fullPath)
+		regName := fmt.Sprintf("%s %d (PhotoDew)", target.Family, item.weight)
+		registryNames = append(registryNames, regName)
+		registerUserFontOS(regName, fullPath)
+	}
 
 	refreshOSFontCache()
 
 	rec := InstalledRecord{
-		ID:          target.ID,
-		Family:      target.Family,
-		License:     target.License,
-		Files:       installedFiles,
-		InstalledAt: time.Now().UTC().Format(time.RFC3339),
+		ID:            target.ID,
+		Family:        target.Family,
+		License:       target.License,
+		Files:         installedFiles,
+		RegistryNames: registryNames,
+		InstalledAt:   time.Now().UTC().Format(time.RFC3339),
 	}
 	m.mu.Lock()
 	m.installed[id] = rec
@@ -288,6 +363,9 @@ func (m *Manager) Uninstall(id string) error {
 	if !safeIDPattern.MatchString(id) {
 		return errors.New("invalid font id")
 	}
+	m.installMu.Lock()
+	defer m.installMu.Unlock()
+
 	m.mu.Lock()
 	rec, ok := m.installed[id]
 	delete(m.installed, id)
@@ -295,8 +373,8 @@ func (m *Manager) Uninstall(id string) error {
 	m.mu.Unlock()
 
 	if ok {
-		for _, f := range rec.Files {
-			unregisterUserFontOS(filepath.Base(f))
+		for _, regName := range rec.RegistryNames {
+			unregisterUserFontOS(regName)
 		}
 	}
 	destDir := filepath.Join(m.installRoot, id)

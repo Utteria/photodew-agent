@@ -18,6 +18,16 @@ func registerUserFontOS(displayName, fullPath string) {
 	).Run()
 }
 
-func unregisterUserFontOS(_ string) {}
+func unregisterUserFontOS(displayName string) {
+	if displayName == "" {
+		return
+	}
+	_ = exec.Command(
+		"reg", "delete",
+		`HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts`,
+		"/v", displayName+" (TrueType)",
+		"/f",
+	).Run()
+}
 
 func refreshOSFontCache() {}

@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"io/fs"
 	"net/http"
+	"sync"
 
 	"github.com/Utteria/photodew-agent/internal/i18n"
 	"github.com/wailsapp/wails/v2"
@@ -33,18 +34,29 @@ type Config struct {
 }
 
 type desktopApp struct {
+	mu       sync.RWMutex
 	ctx      context.Context
 	cfg      Config
 	locale   string
 	quitting bool
 }
 
+func (a *desktopApp) getLocale() string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.locale
+}
+
 func (a *desktopApp) startup(ctx context.Context) {
+	a.mu.Lock()
 	a.ctx = ctx
 	a.locale = i18n.Normalize(a.cfg.InitialLocale)
+	initialLocale := a.locale
+	a.mu.Unlock()
+
 	if a.cfg.BindDirPicker != nil {
 		a.cfg.BindDirPicker(func() (string, error) {
-			labels := i18n.TrayFor(a.locale)
+			labels := i18n.TrayFor(a.getLocale())
 			return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
 				Title: labels.PickDirTitle,
 			})
@@ -59,11 +71,14 @@ func (a *desktopApp) startup(ctx context.Context) {
 	}
 	if a.cfg.BindLocaleUpdater != nil {
 		a.cfg.BindLocaleUpdater(func(locale string) {
-			a.locale = i18n.Normalize(locale)
-			updateTrayLabels(a.cfg.Endpoint, i18n.TrayFor(a.locale))
+			norm := i18n.Normalize(locale)
+			a.mu.Lock()
+			a.locale = norm
+			a.mu.Unlock()
+			updateTrayLabels(a.cfg.Endpoint, i18n.TrayFor(norm))
 		})
 	}
-	startTray(trayIconPNG, a.cfg.Endpoint, i18n.TrayFor(a.locale), trayCallbacks{
+	startTray(trayIconPNG, a.cfg.Endpoint, i18n.TrayFor(initialLocale), trayCallbacks{
 		onShow: func() {
 			if a.ctx == nil {
 				return
@@ -86,7 +101,9 @@ func (a *desktopApp) startup(ctx context.Context) {
 			}
 		},
 		onQuit: func() {
+			a.mu.Lock()
 			a.quitting = true
+			a.mu.Unlock()
 			if a.ctx != nil {
 				runtime.Quit(a.ctx)
 			}
@@ -95,7 +112,10 @@ func (a *desktopApp) startup(ctx context.Context) {
 }
 
 func (a *desktopApp) beforeClose(ctx context.Context) bool {
-	if a.quitting {
+	a.mu.RLock()
+	quitting := a.quitting
+	a.mu.RUnlock()
+	if quitting {
 		return false
 	}
 	// Hide window to menu bar / tray instead of terminating the background font bridge.

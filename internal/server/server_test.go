@@ -91,3 +91,33 @@ func TestCustomFontDirAddAndRemove(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalDashboardAPIIsolation(t *testing.T) {
+	reg := fonts.NewRegistry()
+	srv := New("127.0.0.1:43123", "secret-token-xyz", reg, nil)
+	h := srv.Handler()
+
+	// External origin (even photodew.com) must NOT read local dashboard /api/status (which exposes token)
+	for _, blocked := range []string{"https://photodew.com", "https://evil.example.com", "http://localhost:3000"} {
+		req := httptest.NewRequest(http.MethodGet, "/api/status", nil)
+		req.Header.Set("Origin", blocked)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 for /api/status from %s, got %d", blocked, rec.Code)
+		}
+	}
+
+	// Same-origin (empty Origin), local loopback addr, and Wails origin must succeed
+	for _, allowed := range []string{"", "http://127.0.0.1:43123", "wails://wails.localhost"} {
+		req := httptest.NewRequest(http.MethodGet, "/api/status", nil)
+		if allowed != "" {
+			req.Header.Set("Origin", allowed)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected 200 for /api/status from %q, got %d", allowed, rec.Code)
+		}
+	}
+}

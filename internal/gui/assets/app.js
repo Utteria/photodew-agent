@@ -1,4 +1,5 @@
 let allFonts = [];
+let localFontsLimit = 100;
 let currentToken = '';
 let currentCustomDirs = [];
 let currentAuditLogs = [];
@@ -7,9 +8,11 @@ let catalogFonts = [];
 let catalogMirrorBase = 'https://fonts.photodew.com';
 let catalogInstalledSet = new Set();
 let catalogLoaded = false;
+let catalogLoading = false;
 let catalogLimit = 30;
-let catalogScriptInitialized = false;
-const loadedPreviewFaces = new Set();
+let catalogScriptUserChosen = false;
+let catalogRenderSeq = 0;
+const loadedPreviewFaces = new Map();
 let previewObserver = null;
 
 const LOCALE_STORAGE_KEY = 'photodew.agent.locale';
@@ -175,7 +178,15 @@ function renderAuditLogs(logs = []) {
   for (const entry of currentAuditLogs) {
     const row = document.createElement('div');
     row.className = 'pd-audit-row';
-    row.innerHTML = `<span>${entry.timestamp}</span><span>${entry.origin || 'local'}</span><span>${entry.method} ${entry.detail || ''}</span><span>${entry.status}</span>`;
+    const tsEl = document.createElement('span');
+    tsEl.textContent = String(entry.timestamp || '');
+    const originEl = document.createElement('span');
+    originEl.textContent = String(entry.origin || 'local');
+    const detailEl = document.createElement('span');
+    detailEl.textContent = `${entry.method || ''} ${entry.detail || ''}`.trim();
+    const statusEl = document.createElement('span');
+    statusEl.textContent = String(entry.status ?? '');
+    row.append(tsEl, originEl, detailEl, statusEl);
     auditEl.appendChild(row);
   }
 }
@@ -187,139 +198,218 @@ async function addCustomDir(path) {
     return;
   }
   setDirFeedback(t('scanningDir'));
-  const res = await fetch('/api/font-dirs', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path: trimmed }),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    setDirFeedback(t('errAddDir', { err: data.error || '' }), true);
-    return;
+  try {
+    const res = await fetch('/api/font-dirs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: trimmed }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setDirFeedback(t('errAddDir', { err: data.error || `HTTP ${res.status}` }), true);
+      return;
+    }
+    document.getElementById('custom-dir-input').value = '';
+    allFonts = data.fonts || [];
+    localFontsLimit = 100;
+    document.getElementById('stat-fonts').textContent = String(data.fontCount ?? allFonts.length);
+    document.getElementById('font-dirs-hint').textContent = (data.fontDirs || []).join(' · ');
+    renderCustomDirs(data.customDirs || []);
+    renderFonts(document.getElementById('font-search').value);
+    setDirFeedback(t('dirAddedCount', { count: allFonts.length }));
+  } catch (err) {
+    setDirFeedback(t('errAddDir', { err: err.message || String(err) }), true);
   }
-  document.getElementById('custom-dir-input').value = '';
-  allFonts = data.fonts || [];
-  document.getElementById('stat-fonts').textContent = String(data.fontCount ?? allFonts.length);
-  document.getElementById('font-dirs-hint').textContent = (data.fontDirs || []).join(' · ');
-  renderCustomDirs(data.customDirs || []);
-  renderFonts(document.getElementById('font-search').value);
-  setDirFeedback(t('dirAddedCount', { count: allFonts.length }));
 }
 
 async function pickCustomDir() {
   setDirFeedback('');
-  const res = await fetch('/api/font-dirs/pick', { method: 'POST' });
-  const data = await res.json();
-  if (!res.ok) {
-    setDirFeedback(t('errPickDir', { err: data.error || '' }), true);
-    return;
+  try {
+    const res = await fetch('/api/font-dirs/pick', { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) {
+      setDirFeedback(t('errPickDir', { err: data.error || `HTTP ${res.status}` }), true);
+      return;
+    }
+    if (data.cancelled) {
+      return;
+    }
+    allFonts = data.fonts || [];
+    localFontsLimit = 100;
+    document.getElementById('stat-fonts').textContent = String(data.fontCount ?? allFonts.length);
+    document.getElementById('font-dirs-hint').textContent = (data.fontDirs || []).join(' · ');
+    renderCustomDirs(data.customDirs || []);
+    renderFonts(document.getElementById('font-search').value);
+    setDirFeedback(t('dirAddedPathCount', { path: data.added, count: allFonts.length }));
+  } catch (err) {
+    setDirFeedback(t('errPickDir', { err: err.message || String(err) }), true);
   }
-  if (data.cancelled) {
-    return;
-  }
-  allFonts = data.fonts || [];
-  document.getElementById('stat-fonts').textContent = String(data.fontCount ?? allFonts.length);
-  document.getElementById('font-dirs-hint').textContent = (data.fontDirs || []).join(' · ');
-  renderCustomDirs(data.customDirs || []);
-  renderFonts(document.getElementById('font-search').value);
-  setDirFeedback(t('dirAddedPathCount', { path: data.added, count: allFonts.length }));
 }
 
 async function removeCustomDir(path) {
-  const res = await fetch('/api/font-dirs', {
-    method: 'DELETE',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path }),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    setDirFeedback(t('errRemoveDir', { err: data.error || '' }), true);
-    return;
+  try {
+    const res = await fetch('/api/font-dirs', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setDirFeedback(t('errRemoveDir', { err: data.error || `HTTP ${res.status}` }), true);
+      return;
+    }
+    allFonts = data.fonts || [];
+    localFontsLimit = 100;
+    document.getElementById('stat-fonts').textContent = String(data.fontCount ?? allFonts.length);
+    document.getElementById('font-dirs-hint').textContent = (data.fontDirs || []).join(' · ');
+    renderCustomDirs(data.customDirs || []);
+    renderFonts(document.getElementById('font-search').value);
+    setDirFeedback(t('dirRemovedCount', { count: allFonts.length }));
+  } catch (err) {
+    setDirFeedback(t('errRemoveDir', { err: err.message || String(err) }), true);
   }
-  allFonts = data.fonts || [];
-  document.getElementById('stat-fonts').textContent = String(data.fontCount ?? allFonts.length);
-  document.getElementById('font-dirs-hint').textContent = (data.fontDirs || []).join(' · ');
-  renderCustomDirs(data.customDirs || []);
-  renderFonts(document.getElementById('font-search').value);
-  setDirFeedback(t('dirRemovedCount', { count: allFonts.length }));
 }
 
 let initializedSystemLocale = false;
 
 async function loadStatus() {
-  const res = await fetch('/api/status');
-  const data = await res.json();
-  currentToken = data.token || '';
-  document.getElementById('agent-version').textContent = `v${data.agentVersion} · MIT`;
-  document.getElementById('stat-endpoint').textContent = data.endpoint;
-  document.getElementById('stat-fonts').textContent = String(data.fontCount);
-  document.getElementById('pairing-token').textContent = currentToken;
-  document.getElementById('font-dirs-hint').textContent = (data.fontDirs || []).join(' · ');
+  try {
+    const res = await fetch('/api/status');
+    if (!res.ok) return;
+    const data = await res.json();
+    currentToken = data.token || '';
+    document.getElementById('agent-version').textContent = `v${data.agentVersion} · MIT`;
+    document.getElementById('stat-endpoint').textContent = data.endpoint;
+    document.getElementById('stat-fonts').textContent = String(data.fontCount);
+    document.getElementById('pairing-token').textContent = currentToken;
+    document.getElementById('font-dirs-hint').textContent = (data.fontDirs || []).join(' · ');
 
-  if (!initializedSystemLocale) {
-    initializedSystemLocale = true;
-    let saved = '';
-    try {
-      saved = localStorage.getItem(LOCALE_STORAGE_KEY) || '';
-    } catch {
-      saved = '';
+    if (!initializedSystemLocale) {
+      initializedSystemLocale = true;
+      let saved = '';
+      try {
+        saved = localStorage.getItem(LOCALE_STORAGE_KEY) || '';
+      } catch {
+        saved = '';
+      }
+      if (!saved && data.locale) {
+        applyLocale(data.locale, false);
+      }
     }
-    if (!saved && data.locale) {
-      applyLocale(data.locale, false);
-    }
+
+    renderCustomDirs(data.customDirs || []);
+    renderAuditLogs(data.auditLog || []);
+  } catch {
+    // ignore transient poll errors
   }
-
-  renderCustomDirs(data.customDirs || []);
-  renderAuditLogs(data.auditLog || []);
 }
 
-function renderFonts(query = '') {
+function createLocalFontRow(f) {
+  const row = document.createElement('div');
+  row.className = 'pd-font-row';
+  const name = document.createElement('span');
+  name.className = 'pd-font-row__name';
+  name.textContent = f.family;
+  name.style.fontFamily = `"${f.family}", sans-serif`;
+  const meta = document.createElement('span');
+  meta.className = 'pd-font-row__meta';
+  meta.textContent = `${f.style} · ${(f.format || '').toUpperCase()}`;
+  row.append(name, meta);
+  return row;
+}
+
+function updateLocalFontsMoreButton(shownCount, totalCount) {
+  const moreBtn = document.getElementById('fonts-load-more');
+  if (!moreBtn) return;
+  if (totalCount <= shownCount) {
+    moreBtn.hidden = true;
+  } else {
+    moreBtn.hidden = false;
+    moreBtn.textContent = `${t('loadMore')} (${shownCount} / ${totalCount})`;
+  }
+}
+
+function renderFonts(query = '', appendFrom = 0) {
   const listEl = document.getElementById('font-list');
+  if (!listEl) return;
   const q = query.trim().toLowerCase();
   const filtered = q
-    ? allFonts.filter((f) => f.family.toLowerCase().includes(q))
+    ? allFonts.filter((f) => f.family.toLowerCase().includes(q) || (f.style || '').toLowerCase().includes(q))
     : allFonts;
-  listEl.innerHTML = '';
-  for (const f of filtered.slice(0, 200)) {
-    const row = document.createElement('div');
-    row.className = 'pd-font-row';
-    const name = document.createElement('span');
-    name.className = 'pd-font-row__name';
-    name.textContent = f.family;
-    name.style.fontFamily = `"${f.family}", sans-serif`;
-    const meta = document.createElement('span');
-    meta.className = 'pd-font-row__meta';
-    meta.textContent = `${f.style} · ${f.format.toUpperCase()}`;
-    row.append(name, meta);
-    listEl.appendChild(row);
+  if (appendFrom === 0) {
+    listEl.innerHTML = '';
+    if (filtered.length === 0) {
+      const p = document.createElement('p');
+      p.className = 'pd-muted';
+      p.style.padding = '16px';
+      p.style.textAlign = 'center';
+      p.textContent = t('noMatchingFonts');
+      listEl.appendChild(p);
+      updateLocalFontsMoreButton(0, 0);
+      return;
+    }
   }
-  if (filtered.length === 0) {
-    const p = document.createElement('p');
-    p.className = 'pd-muted';
-    p.style.padding = '16px';
-    p.style.textAlign = 'center';
-    p.textContent = t('noMatchingFonts');
-    listEl.appendChild(p);
+  const slice = filtered.slice(appendFrom, localFontsLimit);
+  for (const f of slice) {
+    listEl.appendChild(createLocalFontRow(f));
   }
+  updateLocalFontsMoreButton(Math.min(localFontsLimit, filtered.length), filtered.length);
 }
 
 async function loadFonts(refresh = false) {
-  const res = await fetch('/api/fonts', { method: refresh ? 'POST' : 'GET' });
-  const data = await res.json();
-  allFonts = data.fonts || [];
-  document.getElementById('stat-fonts').textContent = String(allFonts.length);
-  renderFonts(document.getElementById('font-search').value);
+  try {
+    const res = await fetch('/api/fonts', { method: refresh ? 'POST' : 'GET' });
+    if (!res.ok) return;
+    const data = await res.json();
+    allFonts = data.fonts || [];
+    localFontsLimit = 100;
+    document.getElementById('stat-fonts').textContent = String(allFonts.length);
+    renderFonts(document.getElementById('font-search').value);
+  } catch {
+    // ignore transient errors
+  }
+}
+
+async function copyText(text) {
+  if (!text) return;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+  } catch {
+    // fallback below
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    document.execCommand('copy');
+  } finally {
+    document.body.removeChild(ta);
+  }
 }
 
 document.getElementById('copy-token-btn').addEventListener('click', async () => {
-  await navigator.clipboard.writeText(currentToken);
+  await copyText(currentToken);
   const btn = document.getElementById('copy-token-btn');
   btn.textContent = t('copied');
   setTimeout(() => (btn.textContent = t('copyToken')), 1500);
 });
 
 document.getElementById('rescan-fonts-btn').addEventListener('click', () => void loadFonts(true));
-document.getElementById('font-search').addEventListener('input', (e) => renderFonts(e.target.value));
+document.getElementById('font-search').addEventListener('input', (e) => {
+  localFontsLimit = 100;
+  renderFonts(e.target.value);
+});
+document.getElementById('fonts-load-more')?.addEventListener('click', () => {
+  const prevLimit = localFontsLimit;
+  localFontsLimit += 100;
+  renderFonts(document.getElementById('font-search').value, prevLimit);
+});
 document.getElementById('pick-dir-btn').addEventListener('click', () => void pickCustomDir());
 document.getElementById('add-dir-btn').addEventListener('click', () => {
   void addCustomDir(document.getElementById('custom-dir-input').value);
@@ -387,11 +477,10 @@ function populateCatalogSelects() {
       opt.textContent = s.labelKey ? t(s.labelKey) : s.label;
       scriptEl.appendChild(opt);
     }
-    if (prev && SCRIPT_OPTIONS.some((s) => s.id === prev)) {
+    if (catalogScriptUserChosen && prev && SCRIPT_OPTIONS.some((s) => s.id === prev)) {
       scriptEl.value = prev;
-    } else if (!catalogScriptInitialized) {
+    } else {
       scriptEl.value = defaultScriptForLocale(currentLocale);
-      catalogScriptInitialized = true;
     }
   }
   if (catEl) {
@@ -429,20 +518,33 @@ function getPreviewSampleText(scriptId) {
   return opt.sample;
 }
 
+function shortTextHash(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i += 1) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+
 async function ensurePreviewFaceLoaded(font, sampleText) {
-  const key = `${font.id}::${sampleText.slice(0, 32)}`;
-  const faceName = `PDPrev_${font.id.replace(/[^a-z0-9]/gi, '_')}`;
-  if (loadedPreviewFaces.has(key)) return faceName;
-  loadedPreviewFaces.add(key);
+  const snippet = sampleText.slice(0, 60);
+  const key = `${font.id}::${snippet}`;
+  const cachedFace = loadedPreviewFaces.get(key);
+  if (cachedFace) return cachedFace;
+  const faceName = `PDPrev_${font.id.replace(/[^a-z0-9]/gi, '_')}_${shortTextHash(snippet)}`;
   try {
-    const url = `${catalogMirrorBase}/preview/${encodeURIComponent(font.id)}.woff2?family=${encodeURIComponent(font.family)}&text=${encodeURIComponent(sampleText.slice(0, 60))}`;
+    const weights = font.weights || [400];
+    const prefWeight = weights.includes(400) ? 400 : weights[0] || 400;
+    const url = `${catalogMirrorBase}/preview/${encodeURIComponent(font.id)}.woff2?family=${encodeURIComponent(font.family)}&weight=${prefWeight}&text=${encodeURIComponent(snippet)}`;
     const face = new FontFace(faceName, `url("${url}") format("woff2")`);
     const loaded = await face.load();
     document.fonts.add(loaded);
+    loadedPreviewFaces.set(key, faceName);
+    return faceName;
   } catch {
-    // fallback silently to system font if preview unavailable
+    return null;
   }
-  return faceName;
 }
 
 function getFilteredCatalog() {
@@ -537,6 +639,8 @@ function renderCatalog(appendFrom = 0) {
   if (badgeEl) badgeEl.textContent = String(filtered.length);
 
   if (appendFrom === 0) {
+    catalogRenderSeq += 1;
+    const seq = catalogRenderSeq;
     if (previewObserver) previewObserver.disconnect();
     listEl.innerHTML = '';
     if (filtered.length === 0) {
@@ -558,6 +662,7 @@ function renderCatalog(appendFrom = 0) {
           const font = catalogFonts.find((f) => f.id === id);
           if (font) {
             void ensurePreviewFaceLoaded(font, sampleText).then((faceName) => {
+              if (!faceName || seq !== catalogRenderSeq) return;
               const previewEl = card.querySelector('.pd-catalog-card__preview');
               if (previewEl) previewEl.style.fontFamily = `"${faceName}", "${font.family}", sans-serif`;
             });
@@ -580,6 +685,8 @@ function renderCatalog(appendFrom = 0) {
 }
 
 async function loadCatalog(force = false) {
+  if (catalogLoading) return;
+  catalogLoading = true;
   setCatalogFeedback(t('loadingCatalog'));
   try {
     const res = await fetch(`/api/catalog${force ? '?refresh=1' : ''}`);
@@ -593,7 +700,15 @@ async function loadCatalog(force = false) {
     renderCatalog();
   } catch (err) {
     setCatalogFeedback(t('catalogError', { err: err.message || String(err) }), true);
+  } finally {
+    catalogLoading = false;
   }
+}
+
+function syncCatalogCardButton(btn, installed) {
+  btn.disabled = false;
+  btn.className = installed ? 'pd-btn pd-btn--sm' : 'pd-btn pd-btn--primary pd-btn--sm';
+  btn.textContent = installed ? t('uninstallBtn') : t('installBtn');
 }
 
 async function installCatalogFont(font, btn) {
@@ -612,11 +727,10 @@ async function installCatalogFont(font, btn) {
     allFonts = data.fonts || allFonts;
     document.getElementById('stat-fonts').textContent = String(data.fontCount ?? allFonts.length);
     renderFonts(document.getElementById('font-search').value);
-    renderCatalog();
+    syncCatalogCardButton(btn, true);
     setCatalogFeedback(t('installSuccess', { family: font.family }));
   } catch (err) {
-    btn.disabled = false;
-    btn.textContent = t('installBtn');
+    syncCatalogCardButton(btn, false);
     setCatalogFeedback(t('installError', { err: err.message || String(err) }), true);
   }
 }
@@ -635,21 +749,48 @@ async function uninstallCatalogFont(font, btn) {
     allFonts = data.fonts || allFonts;
     document.getElementById('stat-fonts').textContent = String(data.fontCount ?? allFonts.length);
     renderFonts(document.getElementById('font-search').value);
-    renderCatalog();
+    if (document.getElementById('catalog-only-installed')?.checked) {
+      renderCatalog();
+    } else {
+      syncCatalogCardButton(btn, false);
+    }
     setCatalogFeedback(t('uninstallSuccess', { family: font.family }));
   } catch (err) {
-    btn.disabled = false;
+    syncCatalogCardButton(btn, true);
     setCatalogFeedback(t('installError', { err: err.message || String(err) }), true);
   }
 }
 
-['catalog-search', 'catalog-preview-text'].forEach((id) => {
-  document.getElementById(id)?.addEventListener('input', () => {
+let catalogInputTimer = null;
+let catalogComposing = false;
+function scheduleCatalogRerender() {
+  if (catalogInputTimer) clearTimeout(catalogInputTimer);
+  catalogInputTimer = setTimeout(() => {
     catalogLimit = 30;
     if (catalogLoaded) renderCatalog();
+  }, 220);
+}
+
+['catalog-search', 'catalog-preview-text'].forEach((id) => {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.addEventListener('compositionstart', () => {
+    catalogComposing = true;
+  });
+  el.addEventListener('compositionend', () => {
+    catalogComposing = false;
+    scheduleCatalogRerender();
+  });
+  el.addEventListener('input', () => {
+    if (!catalogComposing) scheduleCatalogRerender();
   });
 });
-['catalog-script-select', 'catalog-cat-select', 'catalog-only-variable', 'catalog-only-installed'].forEach((id) => {
+document.getElementById('catalog-script-select')?.addEventListener('change', () => {
+  catalogScriptUserChosen = true;
+  catalogLimit = 30;
+  if (catalogLoaded) renderCatalog();
+});
+['catalog-cat-select', 'catalog-only-variable', 'catalog-only-installed'].forEach((id) => {
   document.getElementById(id)?.addEventListener('change', () => {
     catalogLimit = 30;
     if (catalogLoaded) renderCatalog();

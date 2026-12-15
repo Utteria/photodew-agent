@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: MIT
 package catalog
 
-import "testing"
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestPickInstallWeightsAndSafeID(t *testing.T) {
 	got := pickInstallWeights([]int{300, 400, 500, 700})
@@ -13,5 +20,66 @@ func TestPickInstallWeightsAndSafeID(t *testing.T) {
 	}
 	if !safeIDPattern.MatchString("noto-sans-sc") {
 		t.Fatal("valid font id rejected")
+	}
+}
+
+func TestInstallRollbackOnCorruptBinaryAndPruneDeleted(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/catalog.json":
+			_ = json.NewEncoder(w).Encode(CatalogResponse{
+				Version: 1,
+				Total:   1,
+				Fonts: []CatalogFont{{
+					ID:       "bad-font",
+					Family:   "Bad Font",
+					Category: "sans-serif",
+					Scripts:  []string{"latin"},
+					Weights:  []int{400, 700},
+					License:  "OFL-1.1",
+				}},
+			})
+		default:
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("not-a-valid-sfnt-binary"))
+		}
+	}))
+	defer ts.Close()
+
+	root := t.TempDir()
+	recPath := filepath.Join(root, "installed.json")
+	m := &Manager{
+		mirrorBase:  ts.URL,
+		installRoot: filepath.Join(root, "fonts"),
+		recordPath:  recPath,
+		client:      ts.Client(),
+		installed:   make(map[string]InstalledRecord),
+	}
+
+	// Corrupt font binary must fail and leave no leftover directory or temp dir
+	if _, err := m.Install("bad-font"); err == nil {
+		t.Fatal("expected error installing corrupt font binary")
+	}
+	if _, err := os.Stat(filepath.Join(m.installRoot, "bad-font")); !os.IsNotExist(err) {
+		t.Fatalf("expected no partial dest dir, err=%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(m.installRoot, ".bad-font.tmp")); !os.IsNotExist(err) {
+		t.Fatalf("expected temp dir cleaned up, err=%v", err)
+	}
+
+	// Manually deleted font record must be pruned on reload
+	ghostPath := filepath.Join(m.installRoot, "ghost", "ghost-400.ttf")
+	m.installed["ghost"] = InstalledRecord{ID: "ghost", Family: "Ghost", Files: []string{ghostPath}}
+	m.saveInstalledLocked()
+	m2 := &Manager{
+		mirrorBase:  ts.URL,
+		installRoot: m.installRoot,
+		recordPath:  recPath,
+		client:      ts.Client(),
+		installed:   make(map[string]InstalledRecord),
+	}
+	m2.loadInstalled()
+	if len(m2.InstalledIDs()) != 0 {
+		t.Fatalf("expected ghost record pruned, got %v", m2.InstalledIDs())
 	}
 }
