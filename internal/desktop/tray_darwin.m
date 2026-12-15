@@ -12,20 +12,23 @@ static NSStatusItem *gStatusItem = nil;
 static PDTrayDelegate *gTrayDelegate = nil;
 static NSMenu *gTrayMenu = nil;
 
-@interface PDTrayDelegate : NSObject
+@interface PDTrayDelegate : NSObject <NSMenuDelegate>
 @end
 
 @implementation PDTrayDelegate
 - (void)onTrayClick:(id)sender {
-  NSStatusBarButton *btn = [sender isKindOfClass:[NSStatusBarButton class]]
-      ? (NSStatusBarButton *)sender
-      : gStatusItem.button;
-  if (btn == nil || gTrayMenu == nil) {
+  (void)sender;
+  if (gStatusItem == nil || gTrayMenu == nil) {
     return;
   }
-  [gTrayMenu popUpMenuPositioningItem:nil
-                           atLocation:NSMakePoint(0, NSHeight(btn.bounds) + 4)
-                               inView:btn];
+  gStatusItem.menu = gTrayMenu;
+  [gStatusItem.button performClick:nil];
+}
+- (void)menuDidClose:(NSMenu *)menu {
+  (void)menu;
+  if (gStatusItem != nil) {
+    gStatusItem.menu = nil;
+  }
 }
 - (void)onShow:(id)sender {
   (void)sender;
@@ -78,6 +81,7 @@ void pdTrayStart(const void *iconBytes, int iconLen, const char *statusText) {
     }
 
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"PhotoDew Agent"];
+    menu.delegate = gTrayDelegate;
 
     NSMenuItem *statusItem = [[NSMenuItem alloc] initWithTitle:status action:nil keyEquivalent:@""];
     [statusItem setEnabled:NO];
