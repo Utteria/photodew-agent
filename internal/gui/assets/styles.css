@@ -174,6 +174,42 @@ body {
   background: var(--surface); color: var(--fg); font: inherit;
 }
 
+.pd-local-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.pd-local-search {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.pd-style-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pd-style-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--control);
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.pd-style-pill:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+.pd-style-pill.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .pd-font-list {
   display: flex; flex-direction: column; gap: 4px;
   max-height: 460px; overflow-y: auto;

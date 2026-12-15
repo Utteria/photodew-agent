@@ -102,8 +102,14 @@
             <div class="pd-dir-list" id="custom-dirs-list"></div>
           </div>
 
-          <input type="search" class="pd-input" id="font-search" data-i18n-placeholder="searchPlaceholder" placeholder="Search local font names…" />
-          <div class="pd-font-list" id="font-list"></div>
+          <div class="pd-local-toolbar">
+            <input type="search" class="pd-input pd-local-search" id="font-search" data-i18n-placeholder="searchPlaceholder" placeholder="Search local font names…" />
+            <label class="pd-size-ctrl">
+              <span id="local-size-val">26px</span>
+              <input type="range" id="local-size-slider" min="18" max="52" value="26" />
+            </label>
+          </div>
+          <div class="pd-catalog-list" id="font-list"></div>
           <div class="pd-catalog-more-wrap">
             <button type="button" class="pd-btn" id="fonts-load-more" hidden data-i18n="loadMore">Load More</button>
           </div>

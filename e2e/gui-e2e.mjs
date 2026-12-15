@@ -131,6 +131,13 @@ async function run() {
       const localCountAfter = await page.locator('#font-list .pd-font-row').count();
       assert(localCountAfter > localCountBefore, 'Local Fonts Load More must append more rows');
     }
+    await page.locator('#local-size-slider').fill('36');
+    await page.locator('#local-size-slider').dispatchEvent('input');
+    assert.equal(await page.textContent('#local-size-val'), '36px');
+    const stylePills = page.locator('#font-list .pd-style-pill');
+    if ((await stylePills.count()) >= 2) {
+      await stylePills.nth(1).click();
+    }
 
     await page.fill('#font-search', '__definitely_nonexistent_font_xyz__');
     assert.equal(await page.locator('#font-list .pd-font-row').count(), 0);
