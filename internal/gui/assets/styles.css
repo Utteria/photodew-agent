@@ -110,7 +110,7 @@ body {
   cursor: pointer;
 }
 
-.pd-main { padding: 24px 28px; overflow-y: auto; }
+.pd-main { padding: 24px 28px; overflow-y: auto; overflow-x: hidden; min-width: 0; }
 .pd-panel { display: none; flex-direction: column; gap: 16px; }
 .pd-panel.is-active { display: flex; }
 
@@ -210,19 +210,9 @@ body {
   font-weight: 600;
 }
 
-.pd-font-list {
-  display: flex; flex-direction: column; gap: 4px;
-  max-height: 460px; overflow-y: auto;
-  padding: 8px; border: 1px solid var(--border); border-radius: var(--r-lg);
-  background: var(--surface);
+.pd-local-card {
+  /* Inherits .pd-catalog-card layout cleanly without legacy row overrides */
 }
-.pd-font-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 8px 10px; border-radius: var(--r-sm);
-}
-.pd-font-row:hover { background: var(--card); }
-.pd-font-row__name { font-size: 14px; font-weight: 500; }
-.pd-font-row__meta { font-size: 11.5px; color: var(--muted); }
 
 .pd-chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .pd-chip {
@@ -255,16 +245,20 @@ body {
 }
 .pd-check-pill input { accent-color: var(--accent); margin: 0; }
 
-.pd-catalog-list { display: flex; flex-direction: column; gap: 10px; }
+.pd-catalog-list { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .pd-catalog-card {
-  display: flex; flex-direction: column; gap: 8px;
+  display: flex; flex-direction: column; align-items: stretch; gap: 8px;
   padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--r-lg);
   background: var(--surface);
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 .pd-catalog-card__head {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  min-width: 0;
 }
-.pd-catalog-card__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pd-catalog-card__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .pd-catalog-card__title { font-size: 14px; font-weight: 700; }
 .pd-catalog-tag {
   padding: 2px 7px; border-radius: 999px; background: var(--control);
@@ -272,6 +266,9 @@ body {
 }
 .pd-catalog-tag--license { background: var(--accent-soft); color: var(--accent); }
 .pd-catalog-card__preview {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   padding: 8px 4px 4px;
   line-height: 1.35;
   overflow: hidden;

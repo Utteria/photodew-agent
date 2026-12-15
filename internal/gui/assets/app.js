@@ -314,10 +314,10 @@ async function loadStatus() {
 function getLocalPreviewText() {
   const script = defaultScriptForLocale(currentLocale);
   if (script === 'latin') {
-    return 'The quick brown fox jumps over the lazy dog · 0123456789';
+    return 'AaBbCc 0123456789 · The quick brown fox jumps over the lazy dog';
   }
   const opt = SCRIPT_OPTIONS.find((s) => s.id === script);
-  return opt ? `${opt.sample} · Abc 0123` : 'The quick brown fox jumps over the lazy dog · 0123456789';
+  return opt ? `AaBb 0123 · ${opt.sample}` : 'AaBbCc 0123456789 · The quick brown fox';
 }
 
 async function ensureLocalFaceLoaded(fontRef) {
@@ -336,6 +336,22 @@ async function ensureLocalFaceLoaded(fontRef) {
   }
 }
 
+function styleSortRank(style = '') {
+  const numMatch = String(style).match(/(\d+)/);
+  if (numMatch) return Number(numMatch[1]);
+  const s = String(style).toLowerCase();
+  if (s.includes('thin') || s.includes('hairline')) return 100;
+  if (s.includes('extralight') || s.includes('ultralight')) return 200;
+  if (s.includes('light')) return 300;
+  if (s.includes('regular') || s.includes('normal') || s.includes('plain') || s.includes('book')) return 400;
+  if (s.includes('medium')) return 500;
+  if (s.includes('semibold') || s.includes('demibold')) return 600;
+  if (s.includes('extrabold') || s.includes('ultrabold')) return 800;
+  if (s.includes('bold')) return 700;
+  if (s.includes('heavy') || s.includes('black')) return 900;
+  return 450;
+}
+
 function groupLocalFonts(fonts) {
   const map = new Map();
   for (const f of fonts) {
@@ -346,6 +362,14 @@ function groupLocalFonts(fonts) {
       map.set(key, group);
     }
     group.variants.push(f);
+  }
+  for (const group of map.values()) {
+    group.variants.sort((a, b) => {
+      const ra = styleSortRank(a.style);
+      const rb = styleSortRank(b.style);
+      if (ra !== rb) return ra - rb;
+      return String(a.style || '').localeCompare(String(b.style || ''));
+    });
   }
   return [...map.values()];
 }
@@ -360,7 +384,7 @@ function pickDefaultLocalVariant(variants) {
 function createLocalFontCard(group, sampleText, fontSize) {
   const activeVariant = pickDefaultLocalVariant(group.variants);
   const card = document.createElement('article');
-  card.className = 'pd-catalog-card pd-font-row';
+  card.className = 'pd-catalog-card pd-local-card pd-font-row';
   card.dataset.fontRef = activeVariant.fontRef;
   card.dataset.family = group.family;
 

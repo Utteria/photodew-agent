@@ -62,6 +62,46 @@ async function waitForServer(timeoutMs = 15000) {
   throw new Error(`Agent did not become ready on ${BASE_URL} within ${timeoutMs}ms.\nLogs:\n${agentLogs}`);
 }
 
+async function assertNoLayoutOverflow(page, tabName) {
+  const report = await page.evaluate(() => {
+    const docOverflow = document.documentElement.scrollWidth - window.innerWidth;
+    const main = document.querySelector('.pd-main');
+    const mainOverflow = main ? main.scrollWidth - main.clientWidth : 0;
+    const cardViolations = [];
+    document.querySelectorAll('.pd-panel.is-active .pd-catalog-card').forEach((card, idx) => {
+      if (idx >= 25) return;
+      const cr = card.getBoundingClientRect();
+      if (cr.width === 0) return;
+      if (cr.right > window.innerWidth + 1) {
+        cardViolations.push(`card[${idx}] right=${cr.right.toFixed(1)} > viewport=${window.innerWidth}`);
+      }
+      for (const child of card.children) {
+        const r = child.getBoundingClientRect();
+        if (r.width === 0) continue;
+        if (r.left < cr.left - 1 || r.right > cr.right + 1) {
+          cardViolations.push(
+            `card[${idx}] child.${child.className} [${r.left.toFixed(1)}, ${r.right.toFixed(1)}] outside card [${cr.left.toFixed(1)}, ${cr.right.toFixed(1)}]`,
+          );
+        }
+      }
+    });
+    return { docOverflow, mainOverflow, cardViolations };
+  });
+  assert(
+    report.docOverflow <= 1,
+    `[${tabName}] horizontal page overflow detected: ${report.docOverflow}px`,
+  );
+  assert(
+    report.mainOverflow <= 1,
+    `[${tabName}] .pd-main horizontal overflow detected: ${report.mainOverflow}px`,
+  );
+  assert.equal(
+    report.cardViolations.length,
+    0,
+    `[${tabName}] card child geometry overflow: ${report.cardViolations.slice(0, 5).join('; ')}`,
+  );
+}
+
 async function run() {
   await waitForServer();
   const browser = await chromium.launch();
@@ -96,7 +136,8 @@ async function run() {
     const endpoint = await page.textContent('#stat-endpoint');
     assert.equal(endpoint, BASE_URL, 'endpoint should match running loopback address');
     await page.click('#copy-token-btn');
-    console.log('[PASS] 1. Overview: version, endpoint, pairing token copy');
+    await assertNoLayoutOverflow(page, 'overview');
+    console.log('[PASS] 1. Overview: version, endpoint, pairing token copy + layout geometry');
 
     // 2. Global i18n & RTL journey
     await page.selectOption('#locale-select', 'ar');
@@ -137,6 +178,11 @@ async function run() {
     const stylePills = page.locator('#font-list .pd-style-pill');
     if ((await stylePills.count()) >= 2) {
       await stylePills.nth(1).click();
+    }
+    await page.waitForTimeout(200);
+    await assertNoLayoutOverflow(page, 'local-fonts');
+    if (process.env.E2E_SCREENSHOT_DIR) {
+      await page.screenshot({ path: path.join(process.env.E2E_SCREENSHOT_DIR, 'local-fonts.png') });
     }
 
     await page.fill('#font-search', '__definitely_nonexistent_font_xyz__');
@@ -187,6 +233,10 @@ async function run() {
       await page.waitForTimeout(250);
     }
     assert(preview200Urls.length >= 1, 'Expected at least one live /preview/*.woff2 HTTP 200 response');
+    await assertNoLayoutOverflow(page, 'free-fonts');
+    if (process.env.E2E_SCREENSHOT_DIR) {
+      await page.screenshot({ path: path.join(process.env.E2E_SCREENSHOT_DIR, 'free-fonts.png') });
+    }
     console.log(`[PASS] 4. Free Fonts: Load More (30->60 unique), live tester, slider, search, ${preview200Urls.length} live woff2 previews`);
 
     // 5. Real one-click Install + Installed filter + Uninstall loop inside isolated sandbox HOME
@@ -263,6 +313,7 @@ async function run() {
     await page.click('button[data-tab="security"]');
     await page.evaluate(() => loadStatus());
     await page.waitForSelector('#audit-list .pd-audit-row');
+    await assertNoLayoutOverflow(page, 'audit-log');
     const xssTriggered = await page.evaluate(() => Boolean(window.__xss));
     assert.equal(xssTriggered, false, 'Audit log must escape HTML and never execute injected markup');
     console.log('[PASS] 6. Security isolation (403 on external /api/status) & Audit Log XSS safety');
