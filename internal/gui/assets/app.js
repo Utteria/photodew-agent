@@ -532,31 +532,20 @@ function setCatalogFeedback(msg, isError = false) {
 }
 
 function getPreviewSampleText(scriptId) {
-  const typed = (document.getElementById('catalog-preview-text')?.value || '').trim();
-  if (typed) return typed;
   const opt = SCRIPT_OPTIONS.find((s) => s.id === scriptId) || SCRIPT_OPTIONS[0];
   return opt.sample;
 }
 
-function shortTextHash(str) {
-  let h = 2166136261;
-  for (let i = 0; i < str.length; i += 1) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return (h >>> 0).toString(36);
-}
-
-async function ensurePreviewFaceLoaded(font, sampleText) {
-  const snippet = sampleText.slice(0, 60);
-  const key = `${font.id}::${snippet}`;
+async function ensurePreviewFaceLoaded(font, scriptId) {
+  const safeScript = SCRIPT_OPTIONS.some((s) => s.id === scriptId) ? scriptId : 'all';
+  const key = `${font.id}::${safeScript}`;
   const cachedFace = loadedPreviewFaces.get(key);
   if (cachedFace) return cachedFace;
-  const faceName = `PDPrev_${font.id.replace(/[^a-z0-9]/gi, '_')}_${shortTextHash(snippet)}`;
+  const faceName = `PDPrev_${font.id.replace(/[^a-z0-9]/gi, '_')}_${safeScript.replace(/[^a-z0-9]/gi, '_')}`;
   try {
     const weights = font.weights || [400];
     const prefWeight = weights.includes(400) ? 400 : weights[0] || 400;
-    const url = `${catalogMirrorBase}/preview/${encodeURIComponent(font.id)}.woff2?family=${encodeURIComponent(font.family)}&weight=${prefWeight}&text=${encodeURIComponent(snippet)}`;
+    const url = `${catalogMirrorBase}/preview/${encodeURIComponent(font.id)}.woff2?family=${encodeURIComponent(font.family)}&weight=${prefWeight}&script=${encodeURIComponent(safeScript)}`;
     const face = new FontFace(faceName, `url("${url}")`);
     const loaded = await face.load();
     document.fonts.add(loaded);
@@ -747,7 +736,7 @@ function renderCatalog(appendFrom = 0) {
           const id = card.dataset.fontId;
           const font = catalogFonts.find((f) => f.id === id);
           if (font) {
-            void ensurePreviewFaceLoaded(font, sampleText).then((faceName) => {
+            void ensurePreviewFaceLoaded(font, scriptId).then((faceName) => {
               if (!faceName || seq !== catalogRenderSeq) return;
               const previewEl = card.querySelector('.pd-catalog-card__preview');
               if (previewEl) previewEl.style.fontFamily = `"${faceName}", "${font.family}", sans-serif`;
@@ -858,7 +847,7 @@ function scheduleCatalogRerender() {
   }, 220);
 }
 
-['catalog-search', 'catalog-preview-text'].forEach((id) => {
+['catalog-search'].forEach((id) => {
   const el = document.getElementById(id);
   if (!el) return;
   el.addEventListener('compositionstart', () => {

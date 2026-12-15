@@ -158,11 +158,9 @@ async function run() {
     });
     assert.equal(uniqueIds, 60, 'Load More must append 30 distinct new fonts without duplicates');
 
-    // Live Type Tester + real woff2 preview response check
-    await page.fill('#catalog-preview-text', 'PhotoDew 永字八法 2026');
-    await page.waitForTimeout(450);
+    // Fixed specimen preview + font size slider
     const previewSample = await page.textContent('#catalog-list .pd-catalog-card__preview');
-    assert.equal(previewSample, 'PhotoDew 永字八法 2026');
+    assert(previewSample && previewSample.length > 10, 'fixed specimen text should render');
     await page.locator('#catalog-size-slider').fill('38');
     await page.locator('#catalog-size-slider').dispatchEvent('input');
     assert.equal(await page.textContent('#catalog-size-val'), '38px');

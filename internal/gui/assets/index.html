@@ -122,26 +122,13 @@
           </header>
 
           <div class="pd-card pd-tester-card">
-            <div class="pd-tester-row">
-              <input
-                type="text"
-                class="pd-input pd-tester-input"
-                id="catalog-preview-text"
-                data-i18n-placeholder="previewPlaceholder"
-                placeholder="Type any headline to preview all fonts live…"
-              />
-              <label class="pd-size-ctrl">
-                <span id="catalog-size-val">26px</span>
-                <input type="range" id="catalog-size-slider" min="18" max="52" value="26" />
-              </label>
-            </div>
             <div class="pd-filter-row">
               <input
                 type="search"
                 class="pd-input pd-filter-search"
                 id="catalog-search"
                 data-i18n-placeholder="catalogSearchPlaceholder"
-                placeholder="Search 1,995+ fonts by name…"
+                placeholder="Search 2,000+ fonts by name…"
               />
               <select class="pd-select pd-filter-select" id="catalog-source-select" aria-label="Source"></select>
               <select class="pd-select pd-filter-select" id="catalog-script-select" aria-label="Writing System"></select>
@@ -153,6 +140,10 @@
               <label class="pd-check-pill">
                 <input type="checkbox" id="catalog-only-installed" />
                 <span data-i18n="filterInstalled">Installed</span>
+              </label>
+              <label class="pd-size-ctrl">
+                <span id="catalog-size-val">26px</span>
+                <input type="range" id="catalog-size-slider" min="18" max="52" value="26" />
               </label>
             </div>
             <div class="pd-dir-feedback" id="catalog-feedback" aria-live="polite"></div>

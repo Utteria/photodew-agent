@@ -121,11 +121,30 @@ async function resolveFontsourceUrls(id, requestedWeight, preferredSubset) {
   return subsetMap[subsetKey].url;
 }
 
+// Fixed specimen samples per writing system — strictly bounded R2 cache (no arbitrary text= abuse).
+const FIXED_SPECIMENS = {
+  all: 'The quick brown fox jumps over the lazy dog · 0123456789',
+  latin: 'The quick brown fox jumps over the lazy dog · 0123456789',
+  'chinese-sc': '永字八法 · 本地纯手工精修，创造清晰动人的视觉作品 2026',
+  'chinese-tc': '永字八法 · 本地純手工精修，創造清晰動人的視覺作品 2026',
+  japanese: 'いろはにほへと ちりぬるを · 美しいタイポグラフィ 2026',
+  korean: '다람쥐 헌 쳇바퀴에 타고파 · 선명하고 아름다운 타이포그래피 2026',
+  cyrillic: 'Съешь же ещё этих мягких французских булок · 0123456789',
+  arabic: 'أبجد هوز حطي كلمن سعفص قرشت · تصميم احترافي 2026',
+  indic: 'सभी मनुष्यों को गौरव और अधिकारों के मामले में जन्मजात स्वतंत्रता',
+  thai: 'เป็นมนุษย์สุดประเสริฐเลิศคุณค่า · ออกแบบกราฟิก 2026',
+  vietnamese: 'Chỉnh sửa ảnh chuyên nghiệp ngay trên máy tính · 2026',
+  greek: 'Ξεσκεπάζω την ψυχοφθόρα βδελυγμία · 0123456789',
+  hebrew: 'דג סקרן שט בים מאוכזב ולפתע מצא חברה · 2026',
+};
+
 async function handlePreviewWoff2(env, id, url) {
   const entry = await resolveCatalogEntry(env, id);
   const family = url.searchParams.get('family') || entry?.family || '';
   const weightParam = url.searchParams.get('weight') || '';
-  const sampleText = (url.searchParams.get('text') || '').slice(0, 80);
+  const rawScript = (url.searchParams.get('script') || 'latin').toLowerCase();
+  const scriptKey = Object.prototype.hasOwnProperty.call(FIXED_SPECIMENS, rawScript) ? rawScript : 'latin';
+  const sampleText = FIXED_SPECIMENS[scriptKey];
   if (!family && !entry) return respond('Font not found', 404);
 
   const source = entry?.source || 'google';
@@ -189,9 +208,8 @@ async function handlePreviewWoff2(env, id, url) {
     });
   }
 
-  // Source 1: Google Fonts CSS2 dynamic woff2 subset
-  const textKey = sampleText ? await sha256Hex(new TextEncoder().encode(sampleText)) : 'default';
-  const r2Key = `previews/${id}/${textKey.slice(0, 16)}.woff2`;
+  // Source 1: Google Fonts CSS2 fixed-specimen woff2 subset (strictly bounded R2 keys)
+  const r2Key = `previews/${id}/s-${scriptKey}.woff2`;
 
   const cached = await env.FONTS_BUCKET.get(r2Key);
   if (cached) {
