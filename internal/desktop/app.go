@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: MIT
+package desktop
+
+import (
+	"context"
+	_ "embed"
+	"io/fs"
+	"net/http"
+
+	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/options"
+	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/mac"
+	"github.com/wailsapp/wails/v2/pkg/options/windows"
+	"github.com/wailsapp/wails/v2/pkg/runtime"
+)
+
+//go:embed tray-icon.png
+var trayIconPNG []byte
+
+// Config holds dependencies for the native desktop window and menu bar tray.
+type Config struct {
+	Assets     fs.FS
+	Handler    http.Handler
+	Version    string
+	Endpoint   string
+	OnRescan   func() int
+}
+
+type desktopApp struct {
+	ctx      context.Context
+	cfg      Config
+	quitting bool
+}
+
+func (a *desktopApp) startup(ctx context.Context) {
+	a.ctx = ctx
+	startTray(trayIconPNG, a.cfg.Endpoint, trayCallbacks{
+		onShow: func() {
+			if a.ctx == nil {
+				return
+			}
+			runtime.Show(a.ctx)
+			runtime.WindowUnminimise(a.ctx)
+			runtime.WindowShow(a.ctx)
+		},
+		onRescan: func() {
+			if a.cfg.OnRescan != nil {
+				a.cfg.OnRescan()
+			}
+			if a.ctx != nil {
+				runtime.WindowReloadApp(a.ctx)
+			}
+		},
+		onOpenWeb: func() {
+			if a.ctx != nil {
+				runtime.BrowserOpenURL(a.ctx, "https://photodew.com")
+			}
+		},
+		onQuit: func() {
+			a.quitting = true
+			if a.ctx != nil {
+				runtime.Quit(a.ctx)
+			}
+		},
+	})
+}
+
+func (a *desktopApp) beforeClose(ctx context.Context) bool {
+	if a.quitting {
+		return false
+	}
+	// Hide window to menu bar / tray instead of terminating the background font bridge.
+	runtime.WindowHide(ctx)
+	return true
+}
+
+func (a *desktopApp) shutdown(_ context.Context) {
+	stopTray()
+}
+
+// Run launches the native Wails v2 desktop window with system menu bar tray support.
+func Run(cfg Config) error {
+	app := &desktopApp{cfg: cfg}
+	return wails.Run(&options.App{
+		Title:             "PhotoDew Agent",
+		Width:             960,
+		Height:            680,
+		MinWidth:          760,
+		MinHeight:         540,
+		HideWindowOnClose: true,
+		BackgroundColour:  &options.RGBA{R: 244, G: 243, B: 239, A: 255},
+		AssetServer: &assetserver.Options{
+			Assets:  cfg.Assets,
+			Handler: cfg.Handler,
+		},
+		OnStartup:     app.startup,
+		OnBeforeClose: app.beforeClose,
+		OnShutdown:    app.shutdown,
+		Mac: &mac.Options{
+			TitleBar: mac.TitleBarDefault(),
+			About: &mac.AboutInfo{
+				Title:   "PhotoDew Agent",
+				Message: "Local System Font Bridge for photodew.com · MIT Open Source",
+				Icon:    trayIconPNG,
+			},
+		},
+		Windows: &windows.Options{
+			WebviewIsTransparent: false,
+			WindowIsTranslucent:  false,
+		},
+	})
+}

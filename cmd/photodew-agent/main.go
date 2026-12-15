@@ -5,29 +5,17 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"runtime"
 	"strings"
 
+	"github.com/Utteria/photodew-agent/internal/desktop"
 	"github.com/Utteria/photodew-agent/internal/fonts"
 	"github.com/Utteria/photodew-agent/internal/gui"
 	"github.com/Utteria/photodew-agent/internal/server"
 )
-
-func openBrowser(url string) {
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "darwin":
-		cmd = exec.Command("open", url)
-	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
-	default:
-		cmd = exec.Command("xdg-open", url)
-	}
-	_ = cmd.Start()
-}
 
 func main() {
 	if len(os.Args) > 1 {
@@ -49,7 +37,7 @@ func main() {
 	fs := flag.NewFlagSet("photodew-agent", flag.ExitOnError)
 	port := fs.Int("port", 43123, "Loopback port to listen on (127.0.0.1 only)")
 	token := fs.String("token", "", "Optional fixed pairing token (random if omitted)")
-	headless := fs.Bool("headless", false, "Run without opening the local UI dashboard")
+	headless := fs.Bool("headless", false, "Run headless daemon without desktop window")
 	extraDirs := fs.String("font-dirs", "", "Comma-separated extra font directories")
 
 	args := os.Args[1:]
@@ -70,16 +58,37 @@ func main() {
 	addr := fmt.Sprintf("127.0.0.1:%d", *port)
 	srv := server.New(addr, *token, reg, gui.Assets())
 
-	url := "http://" + addr
-	log.Printf("PhotoDew Agent v%s listening on %s", server.AgentVersion, url)
+	endpoint := "http://" + addr
+	log.Printf("PhotoDew Agent v%s listening on %s", server.AgentVersion, endpoint)
 	log.Printf("Scanned %d system fonts", len(reg.List()))
-	log.Printf("Pairing token: %s", srv.Token)
 
-	if !*headless {
-		openBrowser(url)
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		log.Fatalf("failed to listen on %s: %v", addr, err)
 	}
 
-	if err := http.ListenAndServe(addr, srv.Handler()); err != nil {
-		log.Fatalf("server stopped: %v", err)
+	if *headless {
+		if err := http.Serve(ln, srv.Handler()); err != nil {
+			log.Fatalf("server stopped: %v", err)
+		}
+		return
+	}
+
+	go func() {
+		if err := http.Serve(ln, srv.Handler()); err != nil {
+			log.Printf("loopback server exited: %v", err)
+		}
+	}()
+
+	if err := desktop.Run(desktop.Config{
+		Assets:   gui.Assets(),
+		Handler:  srv.Handler(),
+		Version:  server.AgentVersion,
+		Endpoint: addr,
+		OnRescan: func() int {
+			return reg.Refresh()
+		},
+	}); err != nil {
+		log.Fatalf("desktop app exited: %v", err)
 	}
 }

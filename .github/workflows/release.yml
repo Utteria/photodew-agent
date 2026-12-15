@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.23'
-      - run: go test -v ./...
+      - run: go test -v ./internal/server/... ./internal/fonts/...
 
   build-macos:
     needs: test
@@ -32,15 +32,19 @@ jobs:
           go-version: '1.23'
       - name: Build macOS .app and .dmg (${{ matrix.goarch }})
         env:
-          CGO_ENABLED: '0'
+          CGO_ENABLED: '1'
           GOOS: darwin
           GOARCH: ${{ matrix.goarch }}
         run: |
-          VERSION="${GITHUB_REF_NAME:-v0.1.0}"
+          VERSION="${GITHUB_REF_NAME:-v0.2.0}"
           APP_DIR="dist/PhotoDew Agent.app"
           mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
           cp assets/AppIcon.icns "$APP_DIR/Contents/Resources/AppIcon.icns"
-          go build -trimpath -ldflags="-s -w" -o "$APP_DIR/Contents/MacOS/photodew-agent" ./cmd/photodew-agent
+          if [ "$GOARCH" = "amd64" ]; then
+            export CGO_CFLAGS="-arch x86_64"
+            export CGO_LDFLAGS="-arch x86_64"
+          fi
+          go build -tags production -trimpath -ldflags="-s -w" -o "$APP_DIR/Contents/MacOS/photodew-agent" ./cmd/photodew-agent
           cat > "$APP_DIR/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -144,7 +148,7 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          go build -trimpath -ldflags="-s -w" -o "dist/photodew-agent.exe" ./cmd/photodew-agent
+          go build -tags production -trimpath -ldflags="-H windowsgui -s -w" -o "dist/photodew-agent.exe" ./cmd/photodew-agent
           Compress-Archive -Path "dist/photodew-agent.exe", "README.md", "LICENSE" -DestinationPath "dist/PhotoDew-Agent-windows-${{ matrix.goarch }}-portable.zip" -Force
           $ver = if ($env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME.TrimStart('v') } else { '0.1.3' }
           $iss = @"
@@ -180,25 +184,33 @@ jobs:
 
   build-linux:
     needs: test
-    runs-on: ubuntu-latest
     strategy:
       matrix:
-        goarch: [amd64, arm64]
+        include:
+          - goarch: amd64
+            runner: ubuntu-latest
+          - goarch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: '1.23'
+      - name: Install GTK / WebKit2GTK dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config
       - name: Build Linux .deb and .tar.gz (${{ matrix.goarch }})
         env:
-          CGO_ENABLED: '0'
+          CGO_ENABLED: '1'
           GOOS: linux
           GOARCH: ${{ matrix.goarch }}
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          VERSION="${VERSION:-0.1.0}"
+          VERSION="${VERSION:-0.2.0}"
           mkdir -p dist pkg/DEBIAN pkg/usr/local/bin pkg/usr/share/applications pkg/usr/share/icons/hicolor/512x512/apps
-          go build -trimpath -ldflags="-s -w" -o pkg/usr/local/bin/photodew-agent ./cmd/photodew-agent
+          go build -tags "production,webkit2_41" -trimpath -ldflags="-s -w" -o pkg/usr/local/bin/photodew-agent ./cmd/photodew-agent
           cp assets/icon-512.png pkg/usr/share/icons/hicolor/512x512/apps/photodew-agent.png
           tar -czf "dist/PhotoDew-Agent-linux-${{ matrix.goarch }}.tar.gz" -C pkg/usr/local/bin photodew-agent
           cat > pkg/DEBIAN/control <<EOF
