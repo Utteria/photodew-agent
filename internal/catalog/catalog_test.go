@@ -114,12 +114,18 @@ func TestImportValidationAndRecentDownloads(t *testing.T) {
 		t.Fatal("expected error for zip-slip / empty valid fonts archive")
 	}
 
-	// Recent downloads scanner
+	// Recent downloads scanner: only zips actually containing .ttf/.otf should be listed
 	dlDir := filepath.Join(root, "Downloads")
 	_ = os.MkdirAll(dlDir, 0o755)
-	_ = os.WriteFile(filepath.Join(dlDir, "NewFont.zip"), []byte("zipdata"), 0o644)
+	var validFontZip bytes.Buffer
+	zw2 := zip.NewWriter(&validFontZip)
+	f2, _ := zw2.Create("AlibabaPuHuiTi-3/Regular.ttf")
+	_, _ = f2.Write([]byte("dummy"))
+	_ = zw2.Close()
+	_ = os.WriteFile(filepath.Join(dlDir, "NewFont.zip"), validFontZip.Bytes(), 0o644)
+	_ = os.WriteFile(filepath.Join(dlDir, "random-docs.zip"), zipBuf.Bytes(), 0o644)
 	_ = os.WriteFile(filepath.Join(dlDir, "notes.txt"), []byte("ignore"), 0o644)
-	items := RecentDownloadedFonts(dlDir, 5*time.Minute)
+	items := RecentDownloadedFonts(dlDir, 15*time.Minute)
 	if len(items) != 1 || items[0].Name != "NewFont.zip" {
 		t.Fatalf("expected [NewFont.zip], got %+v", items)
 	}

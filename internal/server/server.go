@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	AgentVersion    = "0.4.1"
+	AgentVersion    = "0.4.2"
 	ProtocolVersion = 1
 )
 
@@ -414,7 +414,7 @@ func (s *Server) Handler() http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 128<<20)
+		r.Body = http.MaxBytesReader(w, r.Body, 520<<20)
 		if err := r.ParseMultipartForm(32 << 20); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid multipart upload"})
 			return
@@ -425,7 +425,7 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		defer file.Close()
-		data, err := io.ReadAll(io.LimitReader(file, 121<<20))
+		data, err := io.ReadAll(io.LimitReader(file, 513<<20))
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "failed to read uploaded file"})
 			return
@@ -451,7 +451,7 @@ func (s *Server) Handler() http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		items := catalog.RecentDownloadedFonts("", 10*time.Minute)
+		items := catalog.RecentDownloadedFonts("", 15*time.Minute)
 		writeJSON(w, http.StatusOK, map[string]any{"items": items})
 	})
 

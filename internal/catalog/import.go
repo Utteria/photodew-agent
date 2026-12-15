@@ -17,9 +17,10 @@ import (
 )
 
 const (
-	maxImportSingleFileBytes = 40 << 20  // 40 MB per font file
-	maxImportZipBytes        = 120 << 20 // 120 MB per zip archive
-	maxImportZipEntries      = 64
+	maxImportSingleFileBytes = 80 << 20   // 80 MB per font file (covers large CJK L3 / variable fonts)
+	maxImportZipBytes        = 1536 << 20 // 1.5 GB per zip archive (covers full corporate CJK font packs)
+	maxImportUploadBytes     = 512 << 20  // 512 MB max multipart upload over loopback
+	maxImportZipEntries      = 128
 )
 
 type ImportResult struct {
@@ -77,15 +78,19 @@ func (m *Manager) ImportFontBytes(filename string, data []byte) (ImportResult, e
 	ext := strings.ToLower(filepath.Ext(filename))
 	if ext == ".zip" {
 		if len(data) > maxImportZipBytes {
-			return ImportResult{}, errors.New("zip archive exceeds 120 MB limit")
+			return ImportResult{}, errors.New("zip archive exceeds size limit")
 		}
-		return m.importZipBytes(data)
+		zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			return ImportResult{}, fmt.Errorf("invalid zip archive: %w", err)
+		}
+		return m.importZipReader(zr)
 	}
 	if ext != ".ttf" && ext != ".otf" {
 		return ImportResult{}, errors.New("unsupported file type (use .ttf, .otf, or .zip)")
 	}
 	if len(data) > maxImportSingleFileBytes {
-		return ImportResult{}, errors.New("font file exceeds 40 MB limit")
+		return ImportResult{}, errors.New("font file exceeds 80 MB limit")
 	}
 
 	m.installMu.Lock()
@@ -94,8 +99,9 @@ func (m *Manager) ImportFontBytes(filename string, data []byte) (ImportResult, e
 	return m.writeValidatedFonts([]namedFontBlob{{name: filename, data: data}})
 }
 
-// ImportLocalFile reads a local .ttf/.otf/.zip file (e.g. from ~/Downloads)
-// and installs validated fonts into the user's OS font directory.
+// ImportLocalFile streams a local .ttf/.otf/.zip file (e.g. from ~/Downloads)
+// without loading huge archives wholly into RAM, and installs validated fonts
+// into the user's OS font directory.
 func (m *Manager) ImportLocalFile(fullPath string) (ImportResult, error) {
 	cleaned := filepath.Clean(strings.TrimSpace(fullPath))
 	if cleaned == "" {
@@ -109,7 +115,19 @@ func (m *Manager) ImportLocalFile(fullPath string) (ImportResult, error) {
 		return ImportResult{}, errors.New("path is a directory, not a font file")
 	}
 	if info.Size() > maxImportZipBytes {
-		return ImportResult{}, errors.New("file exceeds 120 MB limit")
+		return ImportResult{}, errors.New("file exceeds 1.5 GB limit")
+	}
+	ext := strings.ToLower(filepath.Ext(cleaned))
+	if ext == ".zip" {
+		rc, err := zip.OpenReader(cleaned)
+		if err != nil {
+			return ImportResult{}, fmt.Errorf("invalid zip archive: %w", err)
+		}
+		defer rc.Close()
+		return m.importZipReader(&rc.Reader)
+	}
+	if info.Size() > maxImportSingleFileBytes {
+		return ImportResult{}, errors.New("font file exceeds 80 MB limit")
 	}
 	data, err := os.ReadFile(cleaned)
 	if err != nil {
@@ -123,59 +141,108 @@ type namedFontBlob struct {
 	data []byte
 }
 
-func (m *Manager) importZipBytes(zipData []byte) (ImportResult, error) {
-	zr, err := zip.NewReader(bytes.NewReader(zipData), int64(len(zipData)))
-	if err != nil {
-		return ImportResult{}, fmt.Errorf("invalid zip archive: %w", err)
+func isValidZipFontEntry(f *zip.File) (base string, ext string, ok bool) {
+	if f.FileInfo().IsDir() {
+		return "", "", false
 	}
+	cleanName := filepath.Clean(f.Name)
+	if strings.HasPrefix(cleanName, "..") || strings.Contains(cleanName, "__MACOSX") {
+		return "", "", false
+	}
+	base = filepath.Base(cleanName)
+	if strings.HasPrefix(base, ".") {
+		return "", "", false
+	}
+	ext = strings.ToLower(filepath.Ext(base))
+	if ext != ".ttf" && ext != ".otf" {
+		return "", "", false
+	}
+	return base, ext, true
+}
 
-	blobs := make([]namedFontBlob, 0, 8)
-	skipped := 0
+func (m *Manager) importZipReader(zr *zip.Reader) (ImportResult, error) {
+	// Deduplicate same stem when a corporate pack bundles both .ttf and .otf (prefer .ttf).
+	selected := make(map[string]*zip.File)
+	order := make([]string, 0, 16)
 	for _, f := range zr.File {
-		if f.FileInfo().IsDir() {
+		base, ext, ok := isValidZipFontEntry(f)
+		if !ok {
 			continue
 		}
-		// Guard against macOS __MACOSX resource forks and zip-slip paths.
-		cleanName := filepath.Clean(f.Name)
-		if strings.HasPrefix(cleanName, "..") || strings.Contains(cleanName, "__MACOSX") {
+		stem := strings.ToLower(strings.TrimSuffix(base, ext))
+		if existing, exists := selected[stem]; exists {
+			existingExt := strings.ToLower(filepath.Ext(filepath.Base(existing.Name)))
+			if ext == ".ttf" && existingExt != ".ttf" {
+				selected[stem] = f
+			}
 			continue
 		}
-		base := filepath.Base(cleanName)
-		if strings.HasPrefix(base, ".") {
-			continue
-		}
-		ext := strings.ToLower(filepath.Ext(base))
-		if ext != ".ttf" && ext != ".otf" {
-			continue
-		}
-		if len(blobs) >= maxImportZipEntries {
-			skipped++
-			continue
-		}
-		rc, openErr := f.Open()
-		if openErr != nil {
-			skipped++
-			continue
-		}
-		buf, readErr := io.ReadAll(io.LimitReader(rc, maxImportSingleFileBytes+1))
-		rc.Close()
-		if readErr != nil || len(buf) == 0 || len(buf) > maxImportSingleFileBytes {
-			skipped++
-			continue
-		}
-		blobs = append(blobs, namedFontBlob{name: base, data: buf})
+		selected[stem] = f
+		order = append(order, stem)
 	}
 
-	if len(blobs) == 0 {
+	if len(order) == 0 {
 		return ImportResult{}, errors.New("no valid .ttf or .otf fonts found inside zip archive")
 	}
 
 	m.installMu.Lock()
 	defer m.installMu.Unlock()
 
-	res, err := m.writeValidatedFonts(blobs)
-	res.SkippedCount += skipped
-	return res, err
+	destDir := filepath.Join(m.installRoot, "imported")
+	if err := os.MkdirAll(destDir, 0o755); err != nil {
+		return ImportResult{}, fmt.Errorf("create import directory: %w", err)
+	}
+
+	res := ImportResult{
+		InstalledFiles: make([]string, 0, len(order)),
+		Families:       make([]string, 0, 4),
+	}
+	seenFamily := make(map[string]struct{})
+
+	for idx, stem := range order {
+		if idx >= maxImportZipEntries {
+			res.SkippedCount++
+			continue
+		}
+		f := selected[stem]
+		rc, openErr := f.Open()
+		if openErr != nil {
+			res.SkippedCount++
+			continue
+		}
+		buf, readErr := io.ReadAll(io.LimitReader(rc, maxImportSingleFileBytes+1))
+		rc.Close()
+		if readErr != nil || len(buf) == 0 || len(buf) > maxImportSingleFileBytes {
+			res.SkippedCount++
+			continue
+		}
+
+		safeName := sanitizeImportName(filepath.Base(f.Name))
+		fallbackFamily := strings.TrimSuffix(safeName, filepath.Ext(safeName))
+		family, err := inspectSFNTFamily(buf, fallbackFamily)
+		if err != nil {
+			res.SkippedCount++
+			continue
+		}
+		fullPath := filepath.Join(destDir, safeName)
+		if err := os.WriteFile(fullPath, buf, 0o644); err != nil {
+			return res, fmt.Errorf("write imported font %s: %w", safeName, err)
+		}
+		registerUserFontOS(fmt.Sprintf("%s (PhotoDew Imported)", family), fullPath)
+		res.InstalledFiles = append(res.InstalledFiles, fullPath)
+		if _, ok := seenFamily[family]; !ok {
+			seenFamily[family] = struct{}{}
+			res.Families = append(res.Families, family)
+		}
+	}
+
+	if len(res.InstalledFiles) == 0 {
+		return res, errors.New("no valid OpenType/TrueType font binaries found")
+	}
+
+	refreshOSFontCache()
+	sort.Strings(res.Families)
+	return res, nil
 }
 
 func (m *Manager) writeValidatedFonts(blobs []namedFontBlob) (ImportResult, error) {
@@ -219,8 +286,24 @@ func (m *Manager) writeValidatedFonts(blobs []namedFontBlob) (ImportResult, erro
 	return res, nil
 }
 
-// RecentDownloadedFonts lists .ttf/.otf/.zip files modified within maxAge inside
-// the user's Downloads directory (read-only local inspection, zero network upload).
+// zipContainsFonts reads only the central directory of a zip file (fast, O(entries), no extraction)
+// to verify it actually contains at least one .ttf or .otf font file.
+func zipContainsFonts(zipPath string) bool {
+	rc, err := zip.OpenReader(zipPath)
+	if err != nil {
+		return false
+	}
+	defer rc.Close()
+	for _, f := range rc.File {
+		if _, _, ok := isValidZipFontEntry(f); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// RecentDownloadedFonts lists .ttf/.otf files and .zip archives that genuinely contain
+// fonts, modified within maxAge inside the user's Downloads directory.
 func RecentDownloadedFonts(downloadsDir string, maxAge time.Duration) []RecentDownloadItem {
 	if strings.TrimSpace(downloadsDir) == "" {
 		home, err := os.UserHomeDir()
@@ -247,9 +330,13 @@ func RecentDownloadedFonts(downloadsDir string, maxAge time.Duration) []RecentDo
 		if infoErr != nil || info.ModTime().Before(cutoff) || info.Size() == 0 || info.Size() > maxImportZipBytes {
 			continue
 		}
+		fullPath := filepath.Join(downloadsDir, entry.Name())
+		if ext == ".zip" && !zipContainsFonts(fullPath) {
+			continue
+		}
 		out = append(out, RecentDownloadItem{
 			Name:       entry.Name(),
-			Path:       filepath.Join(downloadsDir, entry.Name()),
+			Path:       fullPath,
 			SizeBytes:  info.Size(),
 			ModifiedAt: info.ModTime().UTC().Format(time.RFC3339),
 		})

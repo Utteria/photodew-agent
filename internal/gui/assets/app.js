@@ -876,7 +876,7 @@ document.getElementById('catalog-script-select')?.addEventListener('change', () 
 // --- Official Font Download Watch & Local Drag-and-Drop / File Import ---
 
 async function openOfficialFontSite(font) {
-  downloadWatchUntil = Date.now() + 3 * 60 * 1000;
+  downloadWatchUntil = Date.now() + 15 * 60 * 1000;
   try {
     await fetch('/api/open-url', {
       method: 'POST',
@@ -886,7 +886,7 @@ async function openOfficialFontSite(font) {
   } catch {
     // ignore
   }
-  void pollRecentDownloads();
+  void pollRecentDownloads(true);
 }
 
 function showDownloadBanner(item) {
@@ -906,8 +906,9 @@ function hideDownloadBanner() {
   if (banner) banner.hidden = true;
 }
 
-async function pollRecentDownloads() {
-  if (Date.now() > downloadWatchUntil) return;
+async function pollRecentDownloads(force = false) {
+  const catalogActive = document.getElementById('tab-catalog')?.classList.contains('is-active');
+  if (!force && !catalogActive && Date.now() > downloadWatchUntil) return;
   try {
     const res = await fetch('/api/downloads/recent');
     if (!res.ok) return;
@@ -1045,7 +1046,9 @@ function setupDragDropAndImport() {
 }
 
 setupDragDropAndImport();
-setInterval(() => void pollRecentDownloads(), 3000);
+window.addEventListener('focus', () => void pollRecentDownloads(true));
+setTimeout(() => void pollRecentDownloads(true), 1200);
+setInterval(() => void pollRecentDownloads(false), 3000);
 document.getElementById('catalog-size-slider')?.addEventListener('input', (e) => {
   const val = e.target.value;
   document.getElementById('catalog-size-val').textContent = `${val}px`;
