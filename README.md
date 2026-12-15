@@ -18,6 +18,24 @@ PhotoDew's core promise is **100% local processing**. By keeping `PhotoDew Agent
   - Strict Origin allowlist (`photodew.com`, `beta.photodew.com`, `localhost`) + Chrome Private Network Access (`Access-Control-Allow-Private-Network: true`).
   - Per-session random pairing token (`X-Photoia-Token`).
 
+## Installation
+
+### macOS (Homebrew Cask)
+
+```bash
+brew install --cask utteria/tap/photodew-agent
+```
+
+### Cross-platform CLI / Daemon (mise)
+
+```bash
+mise use -g github:Utteria/photodew-agent
+```
+
+### Direct Installers
+
+Download signed & notarized installers directly from [GitHub Releases](https://github.com/Utteria/photodew-agent/releases/latest) or [photodew.com/agent](https://photodew.com/agent).
+
 ## Quick Start
 
 ```bash
