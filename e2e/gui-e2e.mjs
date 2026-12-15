@@ -139,14 +139,49 @@ async function run() {
     await assertNoLayoutOverflow(page, 'overview');
     console.log('[PASS] 1. Overview: version, endpoint, pairing token copy + layout geometry');
 
-    // 2. Global i18n & RTL journey
+    // 2. Global i18n & RTL journey + strict 36-locale 100% key coverage gate
+    const i18nAudit = await page.evaluate(() => {
+      const locales = (window.PHOTODEW_LOCALES || []).map((l) => l.code);
+      const msgs = window.PHOTODEW_MESSAGES || {};
+      const en = msgs.en || {};
+      const enKeys = Object.keys(en);
+      const issues = [];
+      for (const code of locales) {
+        const dict = msgs[code];
+        if (!dict) {
+          issues.push(`missing locale ${code}`);
+          continue;
+        }
+        for (const k of enKeys) {
+          if (!dict[k] || !String(dict[k]).trim()) {
+            issues.push(`${code}.${k} missing`);
+          }
+        }
+        if (code !== 'en' && (dict.catalogTitle === en.catalogTitle || dict.catalogDesc === en.catalogDesc)) {
+          issues.push(`${code} catalog copy untranslated`);
+        }
+      }
+      return { localeCount: locales.length, keyCount: enKeys.length, issues };
+    });
+    assert.equal(i18nAudit.localeCount, 36, 'Expected 36 locales');
+    assert.equal(i18nAudit.issues.length, 0, `i18n coverage gaps: ${i18nAudit.issues.slice(0, 10).join(', ')}`);
+
     await page.selectOption('#locale-select', 'ar');
     assert.equal(await page.getAttribute('html', 'dir'), 'rtl', 'Arabic must switch document to RTL');
     await page.selectOption('#locale-select', 'ja');
     assert.equal(await page.getAttribute('html', 'dir'), 'ltr', 'Japanese must be LTR');
+    const jaCatalogTitle = await page.textContent('#tab-catalog h1');
+    assert.notEqual(jaCatalogTitle, 'Global Free Commercial Fonts', 'Japanese catalog title must be translated');
+    if (process.env.E2E_SCREENSHOT_DIR) {
+      await page.click('button[data-tab="catalog"]');
+      await page.waitForSelector('#catalog-list .pd-catalog-card', { timeout: 20000 });
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: path.join(process.env.E2E_SCREENSHOT_DIR, 'ja-catalog.png') });
+      await page.click('button[data-tab="overview"]');
+    }
     await page.selectOption('#locale-select', 'zh-CN');
     assert.equal(await page.getAttribute('html', 'lang'), 'zh-CN');
-    console.log('[PASS] 2. i18n & RTL switching (ar / ja / zh-CN)');
+    console.log(`[PASS] 2. i18n 100% coverage (${i18nAudit.localeCount} locales x ${i18nAudit.keyCount} keys) & RTL switching`);
 
     // 3. Local Fonts journey: search, pagination, empty-path error, add & remove custom folder, rescan
     await page.click('button[data-tab="fonts"]');
