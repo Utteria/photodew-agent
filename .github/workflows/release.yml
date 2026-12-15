@@ -103,7 +103,16 @@ jobs:
             echo "::warning::APPLE_CERT_P12_BASE64 not set; building unsigned .dmg"
           fi
 
-          hdiutil create -volname "PhotoDew Agent" -srcfolder dmg-stage -ov -format UDZO "$DMG_PATH"
+          RW_DMG="dist/PhotoDew-Agent-macos-${{ matrix.goarch }}-rw.dmg"
+          cp assets/AppIcon.icns dmg-stage/.VolumeIcon.icns
+          hdiutil create -volname "PhotoDew Agent" -srcfolder dmg-stage -ov -format UDRW "$RW_DMG"
+          MOUNT_DIR="$(hdiutil attach -readwrite -noverify -noautoopen "$RW_DMG" | awk '/\/Volumes\// {for (i=3;i<=NF;i++) printf "%s%s", $i, (i<NF?" ":""); print ""}' | head -n 1)"
+          if [ -n "$MOUNT_DIR" ]; then
+            SetFile -a C "$MOUNT_DIR"
+            hdiutil detach "$MOUNT_DIR" -quiet
+          fi
+          hdiutil convert "$RW_DMG" -format UDZO -o "$DMG_PATH" -ov
+          rm -f "$RW_DMG"
 
           if [ -n "$APPLE_CERT_P12_BASE64" ]; then
             codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG_PATH"
