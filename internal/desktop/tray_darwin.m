@@ -6,10 +6,27 @@ extern void pdTrayOnRescan(void);
 extern void pdTrayOnOpenWeb(void);
 extern void pdTrayOnQuit(void);
 
+@class PDTrayDelegate;
+
+static NSStatusItem *gStatusItem = nil;
+static PDTrayDelegate *gTrayDelegate = nil;
+static NSMenu *gTrayMenu = nil;
+
 @interface PDTrayDelegate : NSObject
 @end
 
 @implementation PDTrayDelegate
+- (void)onTrayClick:(id)sender {
+  NSStatusBarButton *btn = [sender isKindOfClass:[NSStatusBarButton class]]
+      ? (NSStatusBarButton *)sender
+      : gStatusItem.button;
+  if (btn == nil || gTrayMenu == nil) {
+    return;
+  }
+  [gTrayMenu popUpMenuPositioningItem:nil
+                           atLocation:NSMakePoint(0, NSHeight(btn.bounds) + 4)
+                               inView:btn];
+}
 - (void)onShow:(id)sender {
   (void)sender;
   [NSApp activateIgnoringOtherApps:YES];
@@ -28,9 +45,6 @@ extern void pdTrayOnQuit(void);
   pdTrayOnQuit();
 }
 @end
-
-static NSStatusItem *gStatusItem = nil;
-static PDTrayDelegate *gTrayDelegate = nil;
 
 void pdTrayStart(const void *iconBytes, int iconLen, const char *statusText) {
   NSData *iconData = nil;
@@ -58,6 +72,9 @@ void pdTrayStart(const void *iconBytes, int iconLen, const char *statusText) {
         btn.title = @"PD";
       }
       btn.toolTip = @"PhotoDew Agent";
+      btn.target = gTrayDelegate;
+      btn.action = @selector(onTrayClick:);
+      [btn sendActionOn:(NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp)];
     }
 
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"PhotoDew Agent"];
@@ -85,7 +102,7 @@ void pdTrayStart(const void *iconBytes, int iconLen, const char *statusText) {
     quitItem.target = gTrayDelegate;
     [menu addItem:quitItem];
 
-    gStatusItem.menu = menu;
+    gTrayMenu = menu;
   });
 }
 
@@ -95,6 +112,7 @@ void pdTrayStop(void) {
       [[NSStatusBar systemStatusBar] removeStatusItem:gStatusItem];
       gStatusItem = nil;
     }
+    gTrayMenu = nil;
     gTrayDelegate = nil;
   });
 }
