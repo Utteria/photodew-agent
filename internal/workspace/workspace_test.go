@@ -34,6 +34,29 @@ func TestWorkspaceDirectSaveSecurityAndAtomicity(t *testing.T) {
 		t.Fatalf("ReadFile mismatch: err=%v got=%q", err, string(got))
 	}
 
+	// 1b. Atomic write, read, and list native .photoia & .psb files
+	for _, rel := range []string{"projects/design.photoia", "projects/huge.psb"} {
+		data := []byte("photodew-native-" + rel)
+		if _, err := mgr.WriteFile(root.RootID, rel, data); err != nil {
+			t.Fatalf("WriteFile %s failed: %v", rel, err)
+		}
+		gotNative, _, err := mgr.ReadFile(root.RootID, rel)
+		if err != nil || string(gotNative) != string(data) {
+			t.Fatalf("ReadFile %s mismatch: err=%v got=%q", rel, err, string(gotNative))
+		}
+	}
+	listed, err := mgr.ListFiles(root.RootID)
+	if err != nil {
+		t.Fatalf("ListFiles failed: %v", err)
+	}
+	seenExts := map[string]bool{}
+	for _, f := range listed {
+		seenExts[filepath.Ext(f.RelPath)] = true
+	}
+	if !seenExts[".photoia"] || !seenExts[".psb"] {
+		t.Fatalf("expected .photoia and .psb in ListFiles, got %+v", listed)
+	}
+
 	// 2. Reject path traversal
 	if _, err := mgr.WriteFile(root.RootID, "../outside/evil.psd", payload); err == nil {
 		t.Fatal("expected path traversal write to be rejected")

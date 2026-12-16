@@ -18,18 +18,20 @@ import (
 const MaxWriteBytes = 512 << 20 // 512 MB max per saved document
 
 var allowedWriteExts = map[string]bool{
-	".psd":  true,
-	".png":  true,
-	".jpg":  true,
-	".jpeg": true,
-	".webp": true,
-	".avif": true,
-	".tiff": true,
-	".tif":  true,
-	".gif":  true,
-	".svg":  true,
-	".pdf":  true,
-	".json": true,
+	".photoia": true,
+	".psd":     true,
+	".psb":     true,
+	".png":     true,
+	".jpg":     true,
+	".jpeg":    true,
+	".webp":    true,
+	".avif":    true,
+	".tiff":    true,
+	".tif":     true,
+	".gif":     true,
+	".svg":     true,
+	".pdf":     true,
+	".json":    true,
 }
 
 type Root struct {

@@ -1,12 +1,13 @@
-# PhotoDew Agent `v0.7.0` — 网站侧（`photodew.com`）完整对接接口规范
+# PhotoDew Agent `v0.7.1` — 网站侧（`photodew.com`）完整对接接口规范
 
 > **监听地址**：`http://127.0.0.1:43123`（仅本机回环，零外网暴露，零图片上传）
 > **协议版本**：`protocolVersion: 1`
-> **鉴权机制**：
+> **鉴权与 CORS 机制**：
 > - **严格 Origin 白名单**：仅允许 `https://photodew.com`、`https://www.photodew.com`、`https://beta.photodew.com`、`http://localhost:*`、`http://127.0.0.1:*`（支持 Chrome Private Network Access `Access-Control-Allow-Private-Network: true`）。
-> - **零摩擦只读接口**（仅需 Origin 白名单，无需 Token）：`agent.hello`、`agent.ping`、`agent.fonts.list/refresh`、`agent.icc.list/refresh`、`agent.assets.list/refresh`、`agent.models.list`，以及 `GET /fonts/<ref>`、`GET /icc/<ref>`、`GET /assets/<ref>`、`GET /models/<id>`。
+> - **CORS 预检（`OPTIONS`）放行 Header**：`Content-Type, Authorization, X-Photoia-Token, X-Photoia-Width, X-Photoia-Height`（`Access-Control-Allow-Methods: GET, POST, PUT, OPTIONS`）。
+> - **零摩擦只读接口**（仅需 Origin 白名单，无需 Token）：`agent.hello`、`agent.pair`、`agent.ping`、`agent.fonts.list/refresh`、`agent.icc.list/refresh`、`agent.assets.list/refresh`、`agent.models.list`，以及 `GET /fonts/<ref>`、`GET /icc/<ref>`、`GET /assets/<ref>`、`GET /models/<id>`。
 > - **敏感/写入/推理接口**（**强制校验 Pairing Token**，未携带或错误返回 `401`）：`POST /artifacts`、`GET /artifacts/<id>`、`GET /events`、`GET/PUT /workspace/file`，以及 `agent.models.download/remove`、`agent.model.infer/cancel`、`agent.jobs.get`、`agent.workspace.*`。
-> - **Token 传递方式**（三选一）：Header `X-Photoia-Token: <token>`、`Authorization: Bearer <token>`，或 Query `?token=<token>`。
+> - **Token 传递方式**（三选一，全部接口含 `GET /events` 均支持）：Header `X-Photoia-Token: <token>`、`Authorization: Bearer <token>`，或 Query `?token=<token>`。
 
 ---
 
@@ -21,9 +22,9 @@
 {
   "id": "1",
   "result": {
-    "agentVersion": "0.7.0",
+    "agentVersion": "0.7.1",
     "protocolVersion": 1,
-    "paired": true,
+    "paired": false,
     "capabilities": [
       { "id": "fonts", "available": true },
       { "id": "icc", "available": true },
@@ -35,7 +36,9 @@
   }
 }
 ```
-> 网站侧通过检查 `capabilities` 中是否存在 `ml` / `models` / `icc` / `assets` / `workspace` 动态启用对应功能，对旧版 Agent 自动降级。
+> - `paired` 字段动态反映当前请求是否携带了有效的 Pairing Token（免 Token 探测返回 `false`，携带有效 Token 返回 `true`）。
+> - 配对接口：`POST /rpc` `agent.pair` `params: { "code": "<客户端展示的配对密钥>" }` → 校验通过返回 `{ "token": "<token>" }`，错误返回 `AGENT_UNAUTHORIZED`；`agent.unpair` 返回 `{ "ok": true }`。
+> - 网站侧通过检查 `capabilities` 中是否存在 `ml` / `models` / `icc` / `assets` / `workspace` 动态启用对应功能，对旧版 Agent 自动降级。
 
 ---
 
@@ -138,7 +141,7 @@
     data: {"id":"inf_u2netp_...","kind":"model.infer","state":"completed","progress":1,"result":{"artifactId":"art_mask_...","width":1920,"height":1080},"modelId":"u2netp"}
     ```
 - **轮询兜底**：`POST /rpc` `agent.jobs.get` `params: { "jobId": "..." }` → 返回 `AgentJob`。
-- **取消任务**：`POST /rpc` `agent.model.cancel` `params: { "jobId": "..." }` → 返回 `{ "cancelled": true }`。
+- **取消任务**：`POST /rpc` `agent.model.cancel` `params: { "jobId": "..." }` → 返回 `{ "cancelled": true, "job": AgentJob }`（同时通过 SSE 推送 `state: "cancelled"` 的 `event: job` 事件）。
 
 ### 2.6 下载推理输出的 Alpha 蒙版：`GET /artifacts/<artifactId>`（需 Token）
 - 使用 `job.result.artifactId` 请求 `GET /artifacts/<artifactId>`。
@@ -157,7 +160,7 @@
 | 查询无限版本历史 | `POST /rpc` `agent.workspace.versions` `{ rootId, relPath }` | `{ versions: [{ versionId, relPath, sha256, sizeBytes, kind, label, savedAt }] }` |
 | 一键双向回滚 | `POST /rpc` `agent.workspace.restore` `{ rootId, relPath, versionId }` | `{ ok: true, file, version }`（原子恢复磁盘文件并追加一条可逆 `restore` 快照） |
 
-> 允许扩展名白名单：`.psd .png .jpg .jpeg .webp .avif .tiff .tif .gif .svg .pdf .json`；自动拦截路径穿越与软链逃逸。
+> 允许扩展名白名单：`.photoia .psd .psb .png .jpg .jpeg .webp .avif .tiff .tif .gif .svg .pdf .json`；自动拦截路径穿越与软链逃逸。
 
 ---
 

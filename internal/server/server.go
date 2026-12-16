@@ -29,7 +29,7 @@ import (
 )
 
 const (
-	AgentVersion    = "0.7.0"
+	AgentVersion    = "0.7.1"
 	ProtocolVersion = 1
 )
 
@@ -1014,9 +1014,10 @@ func (s *Server) Handler() http.Handler {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
 			return
 		}
-		cancelled := s.Models.CancelJob(body.JobID)
+		job, cancelled := s.Models.CancelJob(body.JobID)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"cancelled":    cancelled,
+			"job":          job,
 			"models":       s.Models.List(),
 			"storageBytes": s.Models.StorageBytes(),
 		})
@@ -1042,6 +1043,7 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		readOnlyRpc := req.Method == "agent.hello" ||
+			req.Method == "agent.pair" ||
 			req.Method == "agent.ping" ||
 			req.Method == "agent.fonts.list" ||
 			req.Method == "agent.fonts.refresh" ||
@@ -1050,14 +1052,15 @@ func (s *Server) Handler() http.Handler {
 			req.Method == "agent.assets.list" ||
 			req.Method == "agent.assets.refresh" ||
 			req.Method == "agent.models.list"
-		if !readOnlyRpc && !s.checkToken(r) {
+		paired := s.checkToken(r)
+		if !readOnlyRpc && !paired {
 			s.recordAudit(origin, req.Method, http.StatusUnauthorized, "invalid pairing token")
 			writeJSON(w, http.StatusUnauthorized, rpcReply{
 				Error: &rpcError{Code: "AGENT_UNAUTHORIZED", Message: "Invalid or missing pairing token"},
 			})
 			return
 		}
-		reply := s.dispatchRPC(origin, req)
+		reply := s.dispatchRPC(origin, paired, req)
 		writeJSON(w, http.StatusOK, reply)
 	})
 
@@ -1325,7 +1328,7 @@ func (s *Server) Handler() http.Handler {
 	return mux
 }
 
-func (s *Server) dispatchRPC(origin string, req rpcRequest) rpcReply {
+func (s *Server) dispatchRPC(origin string, paired bool, req rpcRequest) rpcReply {
 	switch req.Method {
 	case "agent.hello":
 		s.recordAudit(origin, req.Method, http.StatusOK, "handshake")
@@ -1334,7 +1337,7 @@ func (s *Server) dispatchRPC(origin string, req rpcRequest) rpcReply {
 			Result: map[string]any{
 				"agentVersion":    AgentVersion,
 				"protocolVersion": ProtocolVersion,
-				"paired":          true,
+				"paired":          paired,
 				"capabilities": []map[string]any{
 					{"id": "fonts", "available": true},
 					{"id": "icc", "available": true},
@@ -1345,6 +1348,22 @@ func (s *Server) dispatchRPC(origin string, req rpcRequest) rpcReply {
 				},
 			},
 		}
+	case "agent.pair":
+		var p struct {
+			Code string `json:"code"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return rpcReply{ID: req.ID, Error: &rpcError{Code: "INVALID_PARAMS", Message: err.Error()}}
+		}
+		if strings.TrimSpace(p.Code) != s.Token {
+			s.recordAudit(origin, req.Method, http.StatusUnauthorized, "invalid pairing code")
+			return rpcReply{ID: req.ID, Error: &rpcError{Code: "AGENT_UNAUTHORIZED", Message: "Invalid pairing code"}}
+		}
+		s.recordAudit(origin, req.Method, http.StatusOK, "paired")
+		return rpcReply{ID: req.ID, Result: map[string]any{"token": s.Token}}
+	case "agent.unpair":
+		s.recordAudit(origin, req.Method, http.StatusOK, "unpaired")
+		return rpcReply{ID: req.ID, Result: map[string]any{"ok": true}}
 	case "agent.ping":
 		return rpcReply{
 			ID:     req.ID,
@@ -1577,8 +1596,12 @@ func (s *Server) dispatchRPC(origin string, req rpcRequest) rpcReply {
 		if err := json.Unmarshal(req.Params, &p); err != nil {
 			return rpcReply{ID: req.ID, Error: &rpcError{Code: "INVALID_PARAMS", Message: err.Error()}}
 		}
-		cancelled := s.Models.CancelJob(p.JobID)
-		return rpcReply{ID: req.ID, Result: map[string]any{"cancelled": cancelled}}
+		job, cancelled := s.Models.CancelJob(p.JobID)
+		res := map[string]any{"cancelled": cancelled}
+		if job.ID != "" {
+			res["job"] = job
+		}
+		return rpcReply{ID: req.ID, Result: res}
 	default:
 		s.recordAudit(origin, req.Method, http.StatusNotFound, "unknown method")
 		return rpcReply{

@@ -7,13 +7,15 @@ import (
 	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
 
 func waitJobDone(t *testing.T, m *Manager, jobID string) Job {
 	t.Helper()
-	deadline := time.Now().Add(45 * time.Second)
+	deadline := time.Now().Add(120 * time.Second)
 	for time.Now().Before(deadline) {
 		j, ok := m.GetJob(jobID)
 		if ok && (j.State == "completed" || j.State == "failed" || j.State == "cancelled") {
@@ -21,7 +23,8 @@ func waitJobDone(t *testing.T, m *Manager, jobID string) Job {
 		}
 		time.Sleep(15 * time.Millisecond)
 	}
-	t.Fatalf("job %s did not finish in time", jobID)
+	j, _ := m.GetJob(jobID)
+	t.Fatalf("job %s did not finish in time (last state=%+v)", jobID, j)
 	return Job{}
 }
 
@@ -130,18 +133,57 @@ func TestPreprocessTensorAndArtifacts(t *testing.T) {
 	}
 }
 
+func TestCancelJobReturnsJobSnapshot(t *testing.T) {
+	blockCh := make(chan struct{})
+	defer close(blockCh)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		select {
+		case <-blockCh:
+		case <-r.Context().Done():
+		}
+	}))
+	defer ts.Close()
+
+	m := NewManager(t.TempDir())
+	m.baseURL = ts.URL + "/"
+	m.client = ts.Client()
+	job, err := m.StartDownload("u2netp", true)
+	if err != nil {
+		t.Fatalf("StartDownload failed: %v", err)
+	}
+	cancelledJob, ok := m.CancelJob(job.ID)
+	if !ok {
+		t.Fatalf("expected CancelJob to return true for active job %s", job.ID)
+	}
+	if cancelledJob.ID != job.ID || cancelledJob.State != "cancelled" {
+		t.Fatalf("expected cancelled job snapshot, got %+v", cancelledJob)
+	}
+}
+
 func TestRealLocalONNXInferenceFromR2(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping live R2 ONNX inference test in -short mode")
 	}
-	m := NewManager(t.TempDir())
-	dlJob, err := m.StartDownload("u2netp", true)
-	if err != nil {
-		t.Fatalf("StartDownload u2netp failed: %v", err)
+	cacheDir := filepath.Join(os.TempDir(), "photodew-agent-test-onnx-cache")
+	m := NewManager(cacheDir)
+	var dlJob Job
+	for attempt := 0; attempt < 2; attempt++ {
+		var err error
+		dlJob, err = m.StartDownload("u2netp", true)
+		if err != nil {
+			t.Fatalf("StartDownload u2netp failed: %v", err)
+		}
+		dlJob = waitJobDone(t, m, dlJob.ID)
+		if dlJob.State == "completed" {
+			break
+		}
 	}
-	dlJob = waitJobDone(t, m, dlJob.ID)
 	if dlJob.State != "completed" {
-		t.Fatalf("u2netp download failed: %+v", dlJob)
+		t.Fatalf("u2netp download failed: %+v (err=%+v)", dlJob, dlJob.Error)
 	}
 
 	// Build a 64x64 RGBA test image with a bright centered subject on dark background

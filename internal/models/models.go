@@ -406,21 +406,43 @@ func (m *Manager) runDownload(ctx context.Context, spec catalogSpec, jobID strin
 	}
 }
 
-// CancelJob cancels an in-flight download or inference job.
-func (m *Manager) CancelJob(jobID string) bool {
+// CancelJob cancels an in-flight download or inference job and returns the
+// latest job snapshot (for Web AgentClient compatibility) alongside whether an
+// active job was cancelled.
+func (m *Manager) CancelJob(jobID string) (Job, bool) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	cancelled := false
 	for _, act := range m.active {
 		if act.jobID == jobID {
 			act.cancel()
-			return true
+			cancelled = true
+			break
 		}
 	}
-	if cancel, ok := m.inferCancel[jobID]; ok {
-		cancel()
-		return true
+	if !cancelled {
+		if cancel, ok := m.inferCancel[jobID]; ok {
+			cancel()
+			cancelled = true
+		}
 	}
-	return false
+	var cp Job
+	var found bool
+	if j, ok := m.jobs[jobID]; ok {
+		if cancelled && (j.State == "queued" || j.State == "running") {
+			j.State = "cancelled"
+		}
+		cp = *j
+		if j.Error != nil {
+			errCp := *j.Error
+			cp.Error = &errCp
+		}
+		found = true
+	}
+	m.mu.Unlock()
+	if cancelled && found {
+		m.emitJob(cp)
+	}
+	return cp, cancelled
 }
 
 // Remove deletes an installed model from disk and cancels any in-flight download.
