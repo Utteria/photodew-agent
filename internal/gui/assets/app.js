@@ -753,12 +753,16 @@ async function ensurePreviewFaceLoaded(font, scriptId) {
   }
 }
 
-function isOfficialFontInstalledLocally(font) {
+function findMatchingLocalFont(font) {
   const targets = (font.matchFamilies || [font.family]).map((s) => s.toLowerCase());
-  return allFonts.some((local) => {
+  return allFonts.find((local) => {
     const fam = (local.family || '').toLowerCase();
     return targets.some((tName) => fam === tName || fam.startsWith(`${tName} `));
-  });
+  }) || null;
+}
+
+function isOfficialFontInstalledLocally(font) {
+  return Boolean(findMatchingLocalFont(font));
 }
 
 function getFilteredCatalog() {
@@ -770,14 +774,14 @@ function getFilteredCatalog() {
   const onlyInst = Boolean(document.getElementById('catalog-only-installed')?.checked);
 
   const combined = [];
-  if (source === 'all' || source === 'official') {
-    for (const o of officialFonts) {
-      combined.push({ ...o, _isOfficial: true });
-    }
-  }
   if (source === 'all' || source === 'direct') {
     for (const f of catalogFonts) {
       combined.push(f);
+    }
+  }
+  if (source === 'all' || source === 'official') {
+    for (const o of officialFonts) {
+      combined.push({ ...o, _isOfficial: true });
     }
   }
 
@@ -866,11 +870,10 @@ function createCatalogCard(font, sampleText, fontSize) {
     box.className = 'pd-catalog-card__official-preview';
     const sample = document.createElement('div');
     sample.className = 'pd-catalog-card__official-sample';
-    sample.style.fontSize = `${Math.min(fontSize, 32)}px`;
-    sample.textContent = `${font.family} · ${sampleText}`;
+    sample.textContent = font.specimenNote || font.family;
     const note = document.createElement('div');
     note.className = 'pd-catalog-card__official-note';
-    note.textContent = font.specimenNote || '';
+    note.textContent = t('dropTitle');
     box.append(sample, note);
     card.append(head, box);
   } else {
@@ -878,7 +881,15 @@ function createCatalogCard(font, sampleText, fontSize) {
     preview.className = 'pd-catalog-card__preview';
     preview.style.fontSize = `${fontSize}px`;
     if (isOfficial && installed) {
+      const localMatch = findMatchingLocalFont(font);
       preview.style.fontFamily = `"${font.family}", sans-serif`;
+      if (localMatch && localMatch.fontRef) {
+        void ensureLocalFaceLoaded(localMatch.fontRef).then((faceName) => {
+          if (faceName) {
+            preview.style.fontFamily = `"${faceName}", "${localMatch.family}", "${font.family}", sans-serif`;
+          }
+        });
+      }
     }
     preview.textContent = sampleText;
     card.append(head, preview);
