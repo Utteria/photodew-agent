@@ -11,7 +11,7 @@
     <div class="pd-app">
       <aside class="pd-sidebar">
         <div class="pd-brand">
-          <img src="favicon.svg" width="24" height="24" alt="PhotoDew" />
+          <img src="favicon.svg" width="26" height="26" alt="PhotoDew" />
           <div>
             <div class="pd-brand__name">PhotoDew Agent</div>
             <div class="pd-brand__ver" id="agent-version">MIT</div>
@@ -19,13 +19,37 @@
         </div>
         <nav class="pd-nav" role="tablist">
           <button type="button" class="pd-nav__item is-active" data-tab="overview">
-            <span data-i18n="navOverview">Overview</span>
+            <svg class="pd-nav__icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="2" width="5" height="5" rx="1"></rect><rect x="9" y="2" width="5" height="5" rx="1"></rect>
+              <rect x="2" y="9" width="5" height="5" rx="1"></rect><rect x="9" y="9" width="5" height="5" rx="1"></rect>
+            </svg>
+            <span class="pd-nav__label" data-i18n="navOverview">Overview</span>
             <span class="pd-nav__dot" id="overview-update-dot" hidden></span>
           </button>
-          <button type="button" class="pd-nav__item" data-tab="fonts" data-i18n="navFonts">Local Fonts</button>
-          <button type="button" class="pd-nav__item" data-tab="catalog" data-i18n="navCatalog">Free Fonts</button>
-          <button type="button" class="pd-nav__item" data-tab="studio" data-i18n="navStudio">Color &amp; Studio</button>
-          <button type="button" class="pd-nav__item" data-tab="security" data-i18n="navAudit">Audit Log</button>
+          <button type="button" class="pd-nav__item" data-tab="fonts">
+            <svg class="pd-nav__icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 4V3h10v1M8 3v10M5.5 13h5"></path>
+            </svg>
+            <span class="pd-nav__label" data-i18n="navFonts">Local Fonts</span>
+          </button>
+          <button type="button" class="pd-nav__item" data-tab="catalog">
+            <svg class="pd-nav__icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="8" cy="8" r="6"></circle><path d="M2.2 8h11.6M8 2a9.5 9.5 0 0 1 0 12M8 2a9.5 9.5 0 0 0 0 12"></path>
+            </svg>
+            <span class="pd-nav__label" data-i18n="navCatalog">Free Fonts</span>
+          </button>
+          <button type="button" class="pd-nav__item" data-tab="studio">
+            <svg class="pd-nav__icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 2 14 5.5 8 9 2 5.5 8 2Z"></path><path d="m2 8.5 6 3.5 6-3.5"></path><path d="m2 11.5 6 3.5 6-3.5"></path>
+            </svg>
+            <span class="pd-nav__label" data-i18n="navStudio">Color &amp; Studio</span>
+          </button>
+          <button type="button" class="pd-nav__item" data-tab="security">
+            <svg class="pd-nav__icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 2 3 4v4c0 3.2 2.1 5.3 5 6 2.9-.7 5-2.8 5-6V4L8 2Z"></path><path d="m6 8 1.5 1.5L10.5 6.5"></path>
+            </svg>
+            <span class="pd-nav__label" data-i18n="navAudit">Audit Log</span>
+          </button>
         </nav>
         <div class="pd-sidebar__foot">
           <select class="pd-select" id="locale-select" aria-label="Language"></select>
@@ -40,6 +64,7 @@
       </aside>
 
       <main class="pd-main">
+        <!-- ── Overview ─────────────────────────────────────────────────────── -->
         <section class="pd-panel is-active" id="tab-overview">
           <header class="pd-head">
             <h1 data-i18n="overviewTitle">Local Resource Bridge Running</h1>
@@ -101,6 +126,7 @@
           </div>
         </section>
 
+        <!-- ── Local Fonts ──────────────────────────────────────────────────── -->
         <section class="pd-panel" id="tab-fonts">
           <header class="pd-head pd-head--row">
             <div>
@@ -108,27 +134,21 @@
               <p id="font-dirs-hint" data-i18n="fontsHintDefault">Scanned operating system and custom font directories</p>
             </div>
             <div class="pd-head__actions">
-              <button type="button" class="pd-btn pd-btn--primary pd-btn--sm" id="import-font-btn-local" data-i18n="importFontPkg">Import Font / ZIP</button>
-              <button type="button" class="pd-btn pd-btn--sm" id="rescan-fonts-btn" data-i18n="rescan">Rescan</button>
+              <button type="button" class="pd-btn" id="import-fonts-local-btn" data-i18n="importFontPkg">Import Font / ZIP</button>
+              <button type="button" class="pd-btn" id="rescan-fonts-btn" data-i18n="rescan">Rescan</button>
             </div>
           </header>
 
-          <div class="pd-card">
+          <div class="pd-well">
             <div class="pd-card__head">
-              <strong data-i18n="customDirsTitle">Custom Font Folders</strong>
-              <button type="button" class="pd-btn pd-btn--primary pd-btn--sm" id="pick-dir-btn" data-i18n="pickFolder">
-                + Choose Folder
-              </button>
+              <strong data-i18n="customDirsTitle">Custom Font Directories</strong>
+              <button type="button" class="pd-btn pd-btn--primary pd-btn--sm" id="pick-dir-btn" data-i18n="pickFolder">+ Choose Folder</button>
             </div>
-            <p class="pd-muted" data-i18n="customDirsDesc">Add any local folder in addition to OS font directories. Agent recursively scans TTF, OTF, and WOFF2 fonts.</p>
+            <p class="pd-muted" data-i18n="customDirsDesc">
+              Add folders containing your downloaded or commercial fonts (.ttf, .otf, .ttc, .woff2). PhotoDew reads them directly from disk — 0 bytes uploaded.
+            </p>
             <div class="pd-dir-input-row">
-              <input
-                type="text"
-                class="pd-input pd-dir-input"
-                id="custom-dir-input"
-                data-i18n-placeholder="customDirPlaceholder"
-                placeholder="Or enter a folder path, e.g. ~/Fonts"
-              />
+              <input type="text" class="pd-input pd-dir-input" id="custom-dir-input" data-i18n-placeholder="customDirPlaceholder" placeholder="Enter a local folder path, e.g. ~/Fonts" />
               <button type="button" class="pd-btn pd-btn--sm" id="add-dir-btn" data-i18n="addDir">Add Folder</button>
             </div>
             <div class="pd-dir-feedback" id="dir-feedback" aria-live="polite"></div>
@@ -136,18 +156,17 @@
           </div>
 
           <div class="pd-local-toolbar">
-            <input type="search" class="pd-input pd-local-search" id="font-search" data-i18n-placeholder="searchPlaceholder" placeholder="Search local font names…" />
-            <label class="pd-size-ctrl">
+            <input type="search" class="pd-input pd-local-search" id="font-search" data-i18n-placeholder="searchPlaceholder" placeholder="Search font family name..." />
+            <label class="pd-catalog-size">
               <span id="local-size-val">26px</span>
-              <input type="range" id="local-size-slider" min="18" max="52" value="26" />
+              <input type="range" id="local-size-slider" min="16" max="48" value="26" />
             </label>
           </div>
-          <div class="pd-catalog-list" id="font-list"></div>
-          <div class="pd-catalog-more-wrap">
-            <button type="button" class="pd-btn" id="fonts-load-more" hidden data-i18n="loadMore">Load More</button>
-          </div>
+          <div class="pd-font-list" id="font-list"></div>
+          <button type="button" class="pd-btn pd-catalog-more" id="fonts-load-more" hidden></button>
         </section>
 
+        <!-- ── Free Fonts ───────────────────────────────────────────────────── -->
         <section class="pd-panel" id="tab-catalog">
           <header class="pd-head pd-head--row">
             <div>
@@ -155,103 +174,145 @@
               <p data-i18n="catalogDesc">2,000+ open-source fonts (SIL OFL / Apache 2.0 / MIT) with global mirror acceleration. Install to your OS in one click.</p>
             </div>
             <div class="pd-head__actions">
-              <button type="button" class="pd-btn pd-btn--sm" id="import-font-btn-catalog" data-i18n="importFontPkg">Import Font / ZIP</button>
+              <button type="button" class="pd-btn pd-btn--sm" id="import-fonts-catalog-btn" data-i18n="importFontPkg">Import Font / ZIP</button>
               <span class="pd-badge" id="catalog-count-badge">0</span>
             </div>
           </header>
 
-          <div class="pd-card pd-tester-card">
-            <div class="pd-filter-row">
-              <input
-                type="search"
-                class="pd-input pd-filter-search"
-                id="catalog-search"
-                data-i18n-placeholder="catalogSearchPlaceholder"
-                placeholder="Search 2,000+ fonts by name…"
-              />
-              <select class="pd-select pd-filter-select" id="catalog-source-select" aria-label="Source"></select>
-              <select class="pd-select pd-filter-select" id="catalog-script-select" aria-label="Writing System"></select>
-              <select class="pd-select pd-filter-select" id="catalog-cat-select" aria-label="Category"></select>
-              <label class="pd-check-pill">
+          <div class="pd-catalog-toolbar">
+            <div class="pd-catalog-toolbar__row">
+              <input type="search" class="pd-input pd-catalog-search" id="catalog-search" data-i18n-placeholder="catalogSearchPlaceholder" placeholder="Search 2,000+ fonts by name..." />
+              <select class="pd-select pd-catalog-select" id="catalog-source-select" aria-label="Source"></select>
+              <select class="pd-select pd-catalog-select" id="catalog-script-select" aria-label="Script"></select>
+              <select class="pd-select pd-catalog-select" id="catalog-cat-select" aria-label="Category"></select>
+            </div>
+            <div class="pd-catalog-toolbar__row">
+              <label class="pd-catalog-check">
                 <input type="checkbox" id="catalog-only-variable" />
                 <span data-i18n="filterVariable">Variable</span>
               </label>
-              <label class="pd-check-pill">
+              <label class="pd-catalog-check">
                 <input type="checkbox" id="catalog-only-installed" />
                 <span data-i18n="filterInstalled">Installed</span>
               </label>
-              <label class="pd-size-ctrl">
+              <label class="pd-catalog-size">
                 <span id="catalog-size-val">26px</span>
-                <input type="range" id="catalog-size-slider" min="18" max="52" value="26" />
+                <input type="range" id="catalog-size-slider" min="16" max="48" value="26" />
               </label>
             </div>
-            <div class="pd-dir-feedback" id="catalog-feedback" aria-live="polite"></div>
           </div>
 
+          <div class="pd-dir-feedback" id="catalog-feedback" aria-live="polite"></div>
           <div class="pd-catalog-list" id="catalog-list"></div>
-          <div class="pd-catalog-more-wrap">
-            <button type="button" class="pd-btn" id="catalog-load-more" hidden data-i18n="loadMore">Load More</button>
-          </div>
+          <button type="button" class="pd-btn pd-catalog-more" id="catalog-load-more" hidden></button>
         </section>
 
+        <!-- ── Color & Studio (4-Segment Sub-Tab Layout) ────────────────────── -->
         <section class="pd-panel" id="tab-studio">
           <header class="pd-head">
             <h1 data-i18n="studioTitle">Color Profiles, Local Assets &amp; Direct Save</h1>
-            <p data-i18n="studioDesc">Bridge OS ICC profiles, local LUTs/brushes, and authorized direct-save folders with unlimited version rollback — 0 bytes uploaded.</p>
+            <p data-i18n="studioDesc">Bridge OS ICC profiles, local LUTs/brushes, optional cutout models, and direct-save folders with unlimited version rollback — 0 bytes uploaded.</p>
           </header>
 
-          <div class="pd-card">
-            <div class="pd-card__head">
-              <strong data-i18n="wsTitle">Direct-Save Workspaces (Unlimited Rollback)</strong>
-              <div class="pd-head__actions">
-                <span class="pd-badge" data-i18n="wsBadge">Token Protected</span>
-                <button type="button" class="pd-btn pd-btn--primary pd-btn--sm" id="pick-ws-btn" data-i18n="pickFolder">+ Choose Folder</button>
-              </div>
-            </div>
-            <p class="pd-muted" data-i18n="wsDesc">Authorize local project folders for instant Cmd+S direct save and autosave. Every save keeps an immutable local snapshot for unlimited rollback.</p>
-            <div class="pd-dir-input-row">
-              <input type="text" class="pd-input pd-dir-input" id="ws-dir-input" data-i18n-placeholder="wsPlaceholder" placeholder="Enter a local project folder, e.g. ~/Desktop/PhotoDew" />
-              <button type="button" class="pd-btn pd-btn--sm" id="add-ws-btn" data-i18n="addDir">Add Folder</button>
-            </div>
-            <div class="pd-dir-feedback" id="ws-feedback" aria-live="polite"></div>
-            <div class="pd-dir-list" id="ws-dirs-list"></div>
-            <div class="pd-version-box" id="ws-versions-box" hidden></div>
+          <div class="pd-segmented" role="tablist" aria-label="Studio Modules">
+            <button type="button" class="pd-seg-tab is-active" data-studio-pane="ws">
+              <span class="pd-seg-label" data-i18n="segWorkspaces">Workspaces</span>
+              <span class="pd-seg-count" id="seg-count-ws">0</span>
+            </button>
+            <button type="button" class="pd-seg-tab" data-studio-pane="assets">
+              <span class="pd-seg-label" data-i18n="segAssets">Assets</span>
+              <span class="pd-seg-count" id="seg-count-assets">0</span>
+            </button>
+            <button type="button" class="pd-seg-tab" data-studio-pane="models">
+              <span class="pd-seg-label" data-i18n="segModels">Cutout Models</span>
+              <span class="pd-seg-count" id="seg-count-models">0</span>
+            </button>
+            <button type="button" class="pd-seg-tab" data-studio-pane="icc">
+              <span class="pd-seg-label" data-i18n="segICC">ICC Profiles</span>
+              <span class="pd-seg-count" id="seg-count-icc">0</span>
+            </button>
           </div>
 
-          <div class="pd-card">
-            <div class="pd-card__head">
-              <strong data-i18n="assetsTitle">Local Creative Assets (LUTs, Brushes, Logos)</strong>
-              <div class="pd-head__actions">
-                <span class="pd-badge" id="assets-count-badge">0</span>
-                <button type="button" class="pd-btn pd-btn--primary pd-btn--sm" id="pick-asset-btn" data-i18n="pickFolder">+ Choose Folder</button>
+          <!-- Pane 1: Direct-Save Workspaces -->
+          <div class="pd-studio-pane is-active" id="studio-pane-ws">
+            <div class="pd-card">
+              <div class="pd-card__head">
+                <strong data-i18n="wsTitle">Direct-Save Workspaces (Unlimited Rollback)</strong>
+                <div class="pd-head__actions">
+                  <span class="pd-badge" data-i18n="wsBadge">Token Protected</span>
+                  <button type="button" class="pd-btn pd-btn--primary pd-btn--sm" id="pick-ws-btn" data-i18n="pickFolder">+ Choose Folder</button>
+                </div>
               </div>
+              <p class="pd-muted" data-i18n="wsDesc">Authorize local project folders for instant Cmd+S direct save and autosave. Every save keeps an immutable local snapshot for unlimited rollback.</p>
+              <div class="pd-dir-input-row">
+                <input type="text" class="pd-input pd-dir-input" id="ws-dir-input" data-i18n-placeholder="wsPlaceholder" placeholder="Enter a local project folder, e.g. ~/Desktop/PhotoDew" />
+                <button type="button" class="pd-btn pd-btn--sm" id="add-ws-btn" data-i18n="addDir">Add Folder</button>
+              </div>
+              <div class="pd-dir-feedback" id="ws-feedback" aria-live="polite"></div>
+              <div class="pd-dir-list" id="ws-dirs-list"></div>
+              <div class="pd-version-box" id="ws-versions-box" hidden></div>
             </div>
-            <p class="pd-muted" data-i18n="assetsDesc">Authorize local folders containing .cube/.3dl LUTs, .abr brushes, .grd/.pat presets, or PNG/SVG logos for instant access in PhotoDew.</p>
-            <div class="pd-dir-input-row">
-              <input type="text" class="pd-input pd-dir-input" id="asset-dir-input" data-i18n-placeholder="assetsPlaceholder" placeholder="Enter a local assets folder, e.g. ~/DesignAssets" />
-              <button type="button" class="pd-btn pd-btn--sm" id="add-asset-btn" data-i18n="addDir">Add Folder</button>
-            </div>
-            <div class="pd-dir-feedback" id="asset-feedback" aria-live="polite"></div>
-            <div class="pd-dir-list" id="asset-dirs-list"></div>
           </div>
 
-          <div class="pd-card">
-            <div class="pd-card__head">
-              <strong data-i18n="iccTitle">System ICC Color Profiles</strong>
-              <div class="pd-head__actions">
-                <span class="pd-badge" id="icc-count-badge">0</span>
-                <button type="button" class="pd-btn pd-btn--sm" id="rescan-icc-btn" data-i18n="rescan">Rescan</button>
+          <!-- Pane 2: Local Creative Assets -->
+          <div class="pd-studio-pane" id="studio-pane-assets">
+            <div class="pd-card">
+              <div class="pd-card__head">
+                <strong data-i18n="assetsTitle">Local Creative Assets (LUTs, Brushes, Logos)</strong>
+                <div class="pd-head__actions">
+                  <span class="pd-badge" id="assets-count-badge">0</span>
+                  <button type="button" class="pd-btn pd-btn--primary pd-btn--sm" id="pick-asset-btn" data-i18n="pickFolder">+ Choose Folder</button>
+                </div>
               </div>
+              <p class="pd-muted" data-i18n="assetsDesc">Authorize local folders containing .cube/.3dl LUTs, .abr brushes, .grd/.pat presets, or PNG/SVG logos for instant access in PhotoDew.</p>
+              <div class="pd-asset-types">
+                <div class="pd-asset-type-chip"><span class="pd-asset-ext">.cube · .3dl</span><span class="pd-asset-name">3D LUTs</span></div>
+                <div class="pd-asset-type-chip"><span class="pd-asset-ext">.abr</span><span class="pd-asset-name">Brushes</span></div>
+                <div class="pd-asset-type-chip"><span class="pd-asset-ext">.grd · .pat</span><span class="pd-asset-name">Presets</span></div>
+                <div class="pd-asset-type-chip"><span class="pd-asset-ext">PNG · SVG · PSD</span><span class="pd-asset-name">Logos</span></div>
+              </div>
+              <div class="pd-dir-input-row">
+                <input type="text" class="pd-input pd-dir-input" id="asset-dir-input" data-i18n-placeholder="assetsPlaceholder" placeholder="Enter a local assets folder, e.g. ~/DesignAssets" />
+                <button type="button" class="pd-btn pd-btn--sm" id="add-asset-btn" data-i18n="addDir">Add Folder</button>
+              </div>
+              <div class="pd-dir-feedback" id="asset-feedback" aria-live="polite"></div>
+              <div class="pd-dir-list" id="asset-dirs-list"></div>
             </div>
-            <p class="pd-muted" data-i18n="iccDesc">Automatically scanned OS color profiles for soft proofing and CMYK/P3 export.</p>
-            <div class="pd-icc-list" id="icc-list"></div>
+          </div>
+
+          <!-- Pane 3: Offline Cutout Models (Optional) -->
+          <div class="pd-studio-pane" id="studio-pane-models">
+            <div class="pd-card">
+              <div class="pd-card__head">
+                <strong data-i18n="modelsTitle">Offline Cutout Models (Optional)</strong>
+                <span class="pd-badge pd-badge--success" data-i18n="modelsBadge">Non-Generative · Local</span>
+              </div>
+              <p class="pd-muted" data-i18n="modelsDesc">Optional ONNX foreground segmentation models for one-click cutout. Downloaded on demand to local disk with SHA-256 verification — zero images uploaded.</p>
+              <div class="pd-model-list" id="models-list"></div>
+            </div>
+          </div>
+
+          <!-- Pane 4: System ICC Color Profiles -->
+          <div class="pd-studio-pane" id="studio-pane-icc">
+            <div class="pd-card">
+              <div class="pd-card__head">
+                <strong data-i18n="iccTitle">System ICC Color Profiles</strong>
+                <div class="pd-head__actions">
+                  <span class="pd-badge" id="icc-count-badge">0</span>
+                  <button type="button" class="pd-btn pd-btn--sm" id="rescan-icc-btn" data-i18n="rescan">Rescan</button>
+                </div>
+              </div>
+              <p class="pd-muted" data-i18n="iccDesc">Automatically scanned OS color profiles for soft proofing and CMYK/P3 export.</p>
+              <div class="pd-icc-list" id="icc-list"></div>
+            </div>
           </div>
         </section>
 
+        <!-- ── Audit Log ────────────────────────────────────────────────────── -->
         <section class="pd-panel" id="tab-security">
           <header class="pd-head">
             <h1 data-i18n="auditTitle">Access Audit</h1>
-            <p data-i18n="auditDesc">All local font requests from PhotoDew are logged here in real time.</p>
+            <p data-i18n="auditDesc">All local resource requests from PhotoDew are logged here in real time.</p>
           </header>
           <div class="pd-card">
             <div class="pd-card__head"><strong data-i18n="recentLogs">Recent Request Log</strong></div>

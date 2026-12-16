@@ -362,10 +362,29 @@ async function run() {
 
     await page.click('button[data-tab="studio"]');
     await page.waitForSelector('#tab-studio.is-active');
+    await page.click('button[data-studio-pane="assets"]');
+    await page.waitForSelector('#studio-pane-assets.is-active');
     await page.fill('#asset-dir-input', studioAssetsDir);
     await page.click('#add-asset-btn');
     await page.waitForFunction(() => document.getElementById('assets-count-badge')?.textContent === '1');
 
+    await page.click('button[data-studio-pane="models"]');
+    await page.waitForSelector('#studio-pane-models.is-active');
+    await page.waitForFunction(() => document.querySelectorAll('#models-list .pd-model-row').length === 2);
+    const modelsRpc = await fetch(`${BASE_URL}/rpc`, {
+      method: 'POST',
+      headers: { Origin: 'https://photodew.com', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 'models-list', method: 'agent.models.list', params: {} }),
+    });
+    assert.equal(modelsRpc.status, 200);
+    const modelsRpcData = await modelsRpc.json();
+    assert.equal(modelsRpcData.result?.models?.length, 2, 'agent.models.list must return u2netp + silueta');
+    if (process.env.E2E_SCREENSHOT_DIR) {
+      await page.screenshot({ path: path.join(process.env.E2E_SCREENSHOT_DIR, 'studio-models.png') });
+    }
+
+    await page.click('button[data-studio-pane="ws"]');
+    await page.waitForSelector('#studio-pane-ws.is-active');
     await page.fill('#ws-dir-input', studioWorkspaceDir);
     await page.click('#add-ws-btn');
     await page.waitForSelector('#ws-dirs-list .pd-dir-row');

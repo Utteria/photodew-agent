@@ -22,12 +22,13 @@ import (
 	"github.com/Utteria/photodew-agent/internal/fonts"
 	"github.com/Utteria/photodew-agent/internal/i18n"
 	"github.com/Utteria/photodew-agent/internal/icc"
+	"github.com/Utteria/photodew-agent/internal/models"
 	"github.com/Utteria/photodew-agent/internal/updater"
 	"github.com/Utteria/photodew-agent/internal/workspace"
 )
 
 const (
-	AgentVersion    = "0.5.4"
+	AgentVersion    = "0.6.0"
 	ProtocolVersion = 1
 )
 
@@ -48,6 +49,7 @@ type Server struct {
 	ICC            *icc.Registry
 	Assets         *assets.Registry
 	Workspace      *workspace.Manager
+	Models         *models.Manager
 	Updater        *updater.Manager
 	GuiFS          fs.FS
 	PickDir        func() (string, error)
@@ -105,6 +107,7 @@ func New(addr, token string, reg *fonts.Registry, guiFS fs.FS) *Server {
 		ICC:            icc.NewRegistry(),
 		Assets:         assets.NewRegistry(""),
 		Workspace:      workspace.NewManager(""),
+		Models:         models.NewManager(""),
 		Updater:        updater.NewManager(AgentVersion),
 		GuiFS:          guiFS,
 		auditLog:       make([]AuditEntry, 0, 100),
@@ -911,6 +914,92 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "file": entry, "version": ver})
 	})
 
+	// Optional offline vision models management (local GUI only).
+	mux.HandleFunc("/api/models", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyLocalGUIOnly(w, r) {
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			writeJSON(w, http.StatusOK, map[string]any{
+				"models":       s.Models.List(),
+				"storageBytes": s.Models.StorageBytes(),
+			})
+		case http.MethodDelete:
+			var body struct {
+				ModelID string `json:"modelId"`
+			}
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14)).Decode(&body); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+				return
+			}
+			removed, err := s.Models.Remove(body.ModelID)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+				return
+			}
+			s.recordAudit("local-gui", "models.remove", http.StatusOK, body.ModelID)
+			writeJSON(w, http.StatusOK, map[string]any{
+				"removed":      removed,
+				"models":       s.Models.List(),
+				"storageBytes": s.Models.StorageBytes(),
+			})
+		default:
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		}
+	})
+
+	mux.HandleFunc("/api/models/download", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyLocalGUIOnly(w, r) {
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var body struct {
+			ModelID string `json:"modelId"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14)).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+			return
+		}
+		job, err := s.Models.StartDownload(body.ModelID, true)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		s.recordAudit("local-gui", "models.download", http.StatusOK, body.ModelID)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"job":          job,
+			"models":       s.Models.List(),
+			"storageBytes": s.Models.StorageBytes(),
+		})
+	})
+
+	mux.HandleFunc("/api/models/cancel", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyLocalGUIOnly(w, r) {
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var body struct {
+			JobID string `json:"jobId"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14)).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+			return
+		}
+		cancelled := s.Models.CancelJob(body.JobID)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"cancelled":    cancelled,
+			"models":       s.Models.List(),
+			"storageBytes": s.Models.StorageBytes(),
+		})
+	})
+
 	// PhotoDew Web JSON-RPC endpoint (compatible with apps/v2/src/host/agent-transport.ts).
 	// Read-only font discovery is automatically authorized for allowlisted PhotoDew origins
 	// (strict Origin check already passed in applyCORS), matching Figma Agent's zero-friction UX.
@@ -937,7 +1026,8 @@ func (s *Server) Handler() http.Handler {
 			req.Method == "agent.icc.list" ||
 			req.Method == "agent.icc.refresh" ||
 			req.Method == "agent.assets.list" ||
-			req.Method == "agent.assets.refresh"
+			req.Method == "agent.assets.refresh" ||
+			req.Method == "agent.models.list"
 		if !readOnlyRpc && !s.checkToken(r) {
 			s.recordAudit(origin, req.Method, http.StatusUnauthorized, "invalid pairing token")
 			writeJSON(w, http.StatusUnauthorized, rpcReply{
@@ -1009,6 +1099,27 @@ func (s *Server) Handler() http.Handler {
 		}
 		w.Header().Set("Content-Type", assets.MimeForExt("."+entry.Ext))
 		w.Header().Set("Cache-Control", "private, max-age=600")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(data)
+	})
+
+	// Stream installed ONNX model binary by modelId (strict Origin allowlist).
+	mux.HandleFunc("/models/", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyCORS(w, r) {
+			return
+		}
+		origin := r.Header.Get("Origin")
+		modelID := strings.TrimPrefix(r.URL.Path, "/models/")
+		data, info, ok := s.Models.ReadModelFile(modelID)
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		if origin != "" {
+			s.recordAudit(origin, "agent.models.file", http.StatusOK, info.ID)
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Cache-Control", "private, max-age=86400")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(data)
 	})
@@ -1113,6 +1224,7 @@ func (s *Server) dispatchRPC(origin string, req rpcRequest) rpcReply {
 					{"id": "icc", "available": true},
 					{"id": "assets", "available": true},
 					{"id": "workspace", "available": true},
+					{"id": "models", "available": true},
 				},
 			},
 		}
@@ -1268,6 +1380,71 @@ func (s *Server) dispatchRPC(origin string, req rpcRequest) rpcReply {
 			ID:     req.ID,
 			Result: map[string]any{"ok": true, "file": entry, "version": ver},
 		}
+	case "agent.models.list":
+		list := s.Models.List()
+		s.recordAudit(origin, req.Method, http.StatusOK, fmt.Sprintf("%d models", len(list)))
+		return rpcReply{
+			ID:     req.ID,
+			Result: map[string]any{"models": list},
+		}
+	case "agent.models.download":
+		var p struct {
+			ModelID         string `json:"modelId"`
+			LicenseAccepted *bool  `json:"licenseAccepted"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return rpcReply{ID: req.ID, Error: &rpcError{Code: "INVALID_PARAMS", Message: err.Error()}}
+		}
+		accepted := true
+		if p.LicenseAccepted != nil {
+			accepted = *p.LicenseAccepted
+		}
+		job, err := s.Models.StartDownload(p.ModelID, accepted)
+		if err != nil {
+			return rpcReply{ID: req.ID, Error: &rpcError{Code: "MODEL_ERROR", Message: err.Error()}}
+		}
+		s.recordAudit(origin, req.Method, http.StatusOK, p.ModelID)
+		return rpcReply{
+			ID:     req.ID,
+			Result: map[string]any{"job": job},
+		}
+	case "agent.models.remove":
+		var p struct {
+			ModelID string `json:"modelId"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return rpcReply{ID: req.ID, Error: &rpcError{Code: "INVALID_PARAMS", Message: err.Error()}}
+		}
+		removed, err := s.Models.Remove(p.ModelID)
+		if err != nil {
+			return rpcReply{ID: req.ID, Error: &rpcError{Code: "MODEL_ERROR", Message: err.Error()}}
+		}
+		s.recordAudit(origin, req.Method, http.StatusOK, p.ModelID)
+		return rpcReply{
+			ID:     req.ID,
+			Result: map[string]any{"removed": removed},
+		}
+	case "agent.jobs.get":
+		var p struct {
+			JobID string `json:"jobId"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return rpcReply{ID: req.ID, Error: &rpcError{Code: "INVALID_PARAMS", Message: err.Error()}}
+		}
+		job, ok := s.Models.GetJob(p.JobID)
+		if !ok {
+			return rpcReply{ID: req.ID, Error: &rpcError{Code: "JOB_NOT_FOUND", Message: "Unknown job: " + p.JobID}}
+		}
+		return rpcReply{ID: req.ID, Result: job}
+	case "agent.model.cancel":
+		var p struct {
+			JobID string `json:"jobId"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return rpcReply{ID: req.ID, Error: &rpcError{Code: "INVALID_PARAMS", Message: err.Error()}}
+		}
+		cancelled := s.Models.CancelJob(p.JobID)
+		return rpcReply{ID: req.ID, Result: map[string]any{"cancelled": cancelled}}
 	default:
 		s.recordAudit(origin, req.Method, http.StatusNotFound, "unknown method")
 		return rpcReply{

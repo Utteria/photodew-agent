@@ -1,0 +1,444 @@
+// SPDX-License-Identifier: MIT
+package models
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+// DefaultBaseURL mirrors @photoia/ml-catalog DEFAULT_MODEL_BASE_URL.
+const DefaultBaseURL = "https://mltest.utteria.com/models/"
+
+type InputSize struct {
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+
+// ModelInfo matches photoia's AgentModel contract (apps/v2/src/host/agent-client.ts).
+type ModelInfo struct {
+	ID              string    `json:"id"`
+	Tier            string    `json:"tier"` // "fast" | "quality"
+	File            string    `json:"file"`
+	URL             string    `json:"url"`
+	Bytes           int64     `json:"bytes"`
+	SHA256          string    `json:"sha256"`
+	License         string    `json:"license"`
+	Input           InputSize `json:"input"`
+	Installed       bool      `json:"installed"`
+	InstalledBytes  int64     `json:"installedBytes"`
+	LicenseAccepted bool      `json:"licenseAccepted"`
+	Downloading     bool      `json:"downloading,omitempty"`
+	Progress        float64   `json:"progress,omitempty"` // 0..1
+	JobID           string    `json:"jobId,omitempty"`
+	Error           string    `json:"error,omitempty"`
+}
+
+type JobError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// Job matches photoia's AgentJob contract (apps/v2/src/host/agent-client.ts).
+type Job struct {
+	ID       string    `json:"id"`
+	Kind     string    `json:"kind"`  // "model.download"
+	State    string    `json:"state"` // queued | running | completed | failed | cancelled
+	Progress float64   `json:"progress"`
+	Error    *JobError `json:"error,omitempty"`
+	ModelID  string    `json:"modelId,omitempty"`
+}
+
+type catalogSpec struct {
+	ID      string
+	Tier    string
+	File    string
+	Bytes   int64
+	SHA256  string
+	Input   InputSize
+	License string
+}
+
+// DefaultCatalog mirrors packages/ml-catalog/src/index.ts.
+var defaultCatalog = []catalogSpec{
+	{
+		ID:      "u2netp",
+		Tier:    "fast",
+		File:    "u2netp.onnx",
+		Bytes:   4_574_861,
+		SHA256:  "309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8",
+		Input:   InputSize{Width: 320, Height: 320},
+		License: "Apache-2.0",
+	},
+	{
+		ID:      "silueta",
+		Tier:    "quality",
+		File:    "silueta.onnx",
+		Bytes:   44_173_029,
+		SHA256:  "75da6c8d2f8096ec743d071951be73b4a8bc7b3e51d9a6625d63644f90ffeedb",
+		Input:   InputSize{Width: 320, Height: 320},
+		License: "Apache-2.0",
+	},
+}
+
+type activeDownload struct {
+	jobID  string
+	cancel context.CancelFunc
+}
+
+type Manager struct {
+	mu      sync.RWMutex
+	dir     string
+	baseURL string
+	specs   []catalogSpec
+	byID    map[string]catalogSpec
+	client  *http.Client
+	jobs    map[string]*Job
+	active  map[string]*activeDownload
+	lastErr map[string]string
+}
+
+func defaultModelsDir() string {
+	base, err := os.UserConfigDir()
+	if err != nil || base == "" {
+		return filepath.Join(os.TempDir(), "photodew-agent", "models")
+	}
+	return filepath.Join(base, "photodew-agent", "models")
+}
+
+func NewManager(dir string) *Manager {
+	if strings.TrimSpace(dir) == "" {
+		dir = defaultModelsDir()
+	}
+	specs := make([]catalogSpec, len(defaultCatalog))
+	copy(specs, defaultCatalog)
+	byID := make(map[string]catalogSpec, len(specs))
+	for _, s := range specs {
+		byID[s.ID] = s
+	}
+	return &Manager{
+		dir:     dir,
+		baseURL: DefaultBaseURL,
+		specs:   specs,
+		byID:    byID,
+		client:  &http.Client{Timeout: 10 * time.Minute},
+		jobs:    make(map[string]*Job),
+		active:  make(map[string]*activeDownload),
+		lastErr: make(map[string]string),
+	}
+}
+
+func (m *Manager) modelPath(spec catalogSpec) string {
+	return filepath.Join(m.dir, spec.File)
+}
+
+func (m *Manager) modelURL(spec catalogSpec) string {
+	base := m.baseURL
+	if !strings.HasSuffix(base, "/") {
+		base += "/"
+	}
+	return base + spec.File
+}
+
+// List returns the full catalog with live installation and download progress status.
+func (m *Manager) List() []ModelInfo {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	out := make([]ModelInfo, 0, len(m.specs))
+	for _, s := range m.specs {
+		info := ModelInfo{
+			ID:      s.ID,
+			Tier:    s.Tier,
+			File:    s.File,
+			URL:     m.modelURL(s),
+			Bytes:   s.Bytes,
+			SHA256:  s.SHA256,
+			License: s.License,
+			Input:   s.Input,
+			Error:   m.lastErr[s.ID],
+		}
+		if st, err := os.Stat(m.modelPath(s)); err == nil && !st.IsDir() && st.Size() > 0 {
+			info.Installed = true
+			info.InstalledBytes = st.Size()
+			info.LicenseAccepted = true
+		}
+		if act, ok := m.active[s.ID]; ok {
+			if j, ok2 := m.jobs[act.jobID]; ok2 && (j.State == "queued" || j.State == "running") {
+				info.Downloading = true
+				info.Progress = j.Progress
+				info.JobID = j.ID
+			}
+		}
+		out = append(out, info)
+	}
+	return out
+}
+
+// StorageBytes returns total bytes currently used by installed models on disk.
+func (m *Manager) StorageBytes() int64 {
+	var total int64
+	for _, item := range m.List() {
+		total += item.InstalledBytes
+	}
+	return total
+}
+
+// GetJob returns a copy of a tracked job by ID.
+func (m *Manager) GetJob(jobID string) (Job, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	j, ok := m.jobs[jobID]
+	if !ok {
+		return Job{}, false
+	}
+	cp := *j
+	if j.Error != nil {
+		errCp := *j.Error
+		cp.Error = &errCp
+	}
+	return cp, true
+}
+
+// StartDownload starts (or attaches to an in-flight) verified download for modelID.
+func (m *Manager) StartDownload(modelID string, licenseAccepted bool) (Job, error) {
+	if !licenseAccepted {
+		return Job{}, errors.New("model license must be accepted")
+	}
+	m.mu.Lock()
+	spec, ok := m.byID[modelID]
+	if !ok {
+		m.mu.Unlock()
+		return Job{}, fmt.Errorf("unknown model: %s", modelID)
+	}
+	if act, exists := m.active[modelID]; exists {
+		if j, ok2 := m.jobs[act.jobID]; ok2 && (j.State == "queued" || j.State == "running") {
+			cp := *j
+			m.mu.Unlock()
+			return cp, nil
+		}
+	}
+	// If already installed and non-empty, return completed job immediately.
+	if st, err := os.Stat(m.modelPath(spec)); err == nil && !st.IsDir() && st.Size() == spec.Bytes {
+		jobID := fmt.Sprintf("dl_%s_%d", spec.ID, time.Now().UnixNano())
+		j := &Job{ID: jobID, Kind: "model.download", State: "completed", Progress: 1, ModelID: spec.ID}
+		m.jobs[jobID] = j
+		delete(m.lastErr, spec.ID)
+		cp := *j
+		m.mu.Unlock()
+		return cp, nil
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	jobID := fmt.Sprintf("dl_%s_%d", spec.ID, time.Now().UnixNano())
+	j := &Job{
+		ID:       jobID,
+		Kind:     "model.download",
+		State:    "running",
+		Progress: 0,
+		ModelID:  spec.ID,
+	}
+	m.jobs[jobID] = j
+	m.active[spec.ID] = &activeDownload{jobID: jobID, cancel: cancel}
+	delete(m.lastErr, spec.ID)
+	cp := *j
+	m.mu.Unlock()
+
+	go m.runDownload(ctx, spec, jobID)
+	return cp, nil
+}
+
+func (m *Manager) runDownload(ctx context.Context, spec catalogSpec, jobID string) {
+	fail := func(code, msg string) {
+		m.mu.Lock()
+		if j, ok := m.jobs[jobID]; ok {
+			if errors.Is(ctx.Err(), context.Canceled) {
+				j.State = "cancelled"
+			} else {
+				j.State = "failed"
+				j.Error = &JobError{Code: code, Message: msg}
+				m.lastErr[spec.ID] = msg
+			}
+		}
+		if act, ok := m.active[spec.ID]; ok && act.jobID == jobID {
+			delete(m.active, spec.ID)
+		}
+		m.mu.Unlock()
+	}
+
+	if err := os.MkdirAll(m.dir, 0o755); err != nil {
+		fail("IO_ERROR", err.Error())
+		return
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, m.modelURL(spec), nil)
+	if err != nil {
+		fail("REQUEST_ERROR", err.Error())
+		return
+	}
+	resp, err := m.client.Do(req)
+	if err != nil {
+		fail("NETWORK_ERROR", err.Error())
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		fail("HTTP_ERROR", fmt.Sprintf("download HTTP %d", resp.StatusCode))
+		return
+	}
+
+	tmpPath := m.modelPath(spec) + fmt.Sprintf(".%d.part", time.Now().UnixNano())
+	f, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		fail("IO_ERROR", err.Error())
+		return
+	}
+
+	hasher := sha256.New()
+	total := spec.Bytes
+	if resp.ContentLength > 0 {
+		total = resp.ContentLength
+	}
+	buf := make([]byte, 64*1024)
+	var written int64
+	var lastUpdate time.Time
+
+	for {
+		n, rErr := resp.Body.Read(buf)
+		if n > 0 {
+			if _, wErr := f.Write(buf[:n]); wErr != nil {
+				f.Close()
+				_ = os.Remove(tmpPath)
+				fail("IO_ERROR", wErr.Error())
+				return
+			}
+			_, _ = hasher.Write(buf[:n])
+			written += int64(n)
+			if total > 0 && time.Since(lastUpdate) > 120*time.Millisecond {
+				prog := float64(written) / float64(total)
+				if prog > 0.99 {
+					prog = 0.99
+				}
+				m.mu.Lock()
+				if j, ok := m.jobs[jobID]; ok {
+					j.Progress = prog
+				}
+				m.mu.Unlock()
+				lastUpdate = time.Now()
+			}
+		}
+		if rErr == io.EOF {
+			break
+		}
+		if rErr != nil {
+			f.Close()
+			_ = os.Remove(tmpPath)
+			fail("DOWNLOAD_ERROR", rErr.Error())
+			return
+		}
+	}
+
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		fail("IO_ERROR", err.Error())
+		return
+	}
+
+	gotHash := hex.EncodeToString(hasher.Sum(nil))
+	if spec.SHA256 != "" && !strings.EqualFold(gotHash, spec.SHA256) {
+		_ = os.Remove(tmpPath)
+		fail("CHECKSUM_MISMATCH", fmt.Sprintf("SHA-256 mismatch: expected %s, got %s", spec.SHA256[:12], gotHash[:12]))
+		return
+	}
+
+	dst := m.modelPath(spec)
+	if err := os.Rename(tmpPath, dst); err != nil {
+		_ = os.Remove(tmpPath)
+		fail("IO_ERROR", err.Error())
+		return
+	}
+
+	m.mu.Lock()
+	if j, ok := m.jobs[jobID]; ok {
+		j.State = "completed"
+		j.Progress = 1
+	}
+	if act, ok := m.active[spec.ID]; ok && act.jobID == jobID {
+		delete(m.active, spec.ID)
+	}
+	delete(m.lastErr, spec.ID)
+	m.mu.Unlock()
+}
+
+// CancelJob cancels an in-flight download job.
+func (m *Manager) CancelJob(jobID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, act := range m.active {
+		if act.jobID == jobID {
+			act.cancel()
+			return true
+		}
+	}
+	return false
+}
+
+// Remove deletes an installed model from disk and cancels any in-flight download.
+func (m *Manager) Remove(modelID string) (bool, error) {
+	m.mu.Lock()
+	spec, ok := m.byID[modelID]
+	if !ok {
+		m.mu.Unlock()
+		return false, fmt.Errorf("unknown model: %s", modelID)
+	}
+	if act, exists := m.active[modelID]; exists {
+		act.cancel()
+		delete(m.active, modelID)
+	}
+	delete(m.lastErr, modelID)
+	dst := m.modelPath(spec)
+	m.mu.Unlock()
+
+	if err := os.Remove(dst); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+// ReadModelFile returns the raw bytes of an installed model by ID (never accepts file paths).
+func (m *Manager) ReadModelFile(modelID string) ([]byte, ModelInfo, bool) {
+	m.mu.RLock()
+	spec, ok := m.byID[modelID]
+	m.mu.RUnlock()
+	if !ok {
+		return nil, ModelInfo{}, false
+	}
+	data, err := os.ReadFile(m.modelPath(spec))
+	if err != nil || len(data) == 0 {
+		return nil, ModelInfo{}, false
+	}
+	return data, ModelInfo{
+		ID:              spec.ID,
+		Tier:            spec.Tier,
+		File:            spec.File,
+		Bytes:           spec.Bytes,
+		SHA256:          spec.SHA256,
+		License:         spec.License,
+		Input:           spec.Input,
+		Installed:       true,
+		InstalledBytes:  int64(len(data)),
+		LicenseAccepted: true,
+	}, true
+}

@@ -87,6 +87,7 @@ function applyLocale(locale, syncBackend = false) {
     renderWorkspaceRoots(currentWorkspaceRoots);
     renderAssetDirs(currentAssetDirs);
     renderICCProfiles(currentICCProfiles);
+    renderModels(currentModels);
   }
   renderUpdateCard(latestUpdateStatus);
 
@@ -191,6 +192,7 @@ function renderAuditLogs(logs = []) {
   if (currentAuditLogs.length === 0) {
     const p = document.createElement('p');
     p.className = 'pd-muted';
+    p.style.padding = '16px';
     p.textContent = t('noAuditLogs');
     auditEl.appendChild(p);
     return;
@@ -199,14 +201,22 @@ function renderAuditLogs(logs = []) {
     const row = document.createElement('div');
     row.className = 'pd-audit-row';
     const tsEl = document.createElement('span');
+    tsEl.className = 'pd-audit-cell pd-mono';
     tsEl.textContent = String(entry.timestamp || '');
     const originEl = document.createElement('span');
+    originEl.className = 'pd-audit-cell';
     originEl.textContent = String(entry.origin || 'local');
-    const detailEl = document.createElement('span');
-    detailEl.textContent = `${entry.method || ''} ${entry.detail || ''}`.trim();
+    const methodEl = document.createElement('span');
+    methodEl.className = 'pd-audit-cell pd-mono';
+    methodEl.textContent = String(entry.method || '');
     const statusEl = document.createElement('span');
+    const code = Number(entry.status || 200);
+    statusEl.className = `pd-http-badge ${code >= 403 ? 'pd-http-403' : code >= 400 ? 'pd-http-401' : 'pd-http-200'}`;
     statusEl.textContent = String(entry.status ?? '');
-    row.append(tsEl, originEl, detailEl, statusEl);
+    const detailEl = document.createElement('span');
+    detailEl.className = 'pd-audit-cell pd-muted';
+    detailEl.textContent = String(entry.detail || '');
+    row.append(tsEl, originEl, methodEl, statusEl, detailEl);
     auditEl.appendChild(row);
   }
 }
@@ -1249,6 +1259,8 @@ function setFeedback(id, msg, isError = false) {
 
 function renderWorkspaceRoots(roots = []) {
   currentWorkspaceRoots = roots || [];
+  const segWs = document.getElementById('seg-count-ws');
+  if (segWs) segWs.textContent = String(currentWorkspaceRoots.length);
   const listEl = document.getElementById('ws-dirs-list');
   if (!listEl) return;
   listEl.innerHTML = '';
@@ -1452,6 +1464,8 @@ async function addAssetDir(path) {
     document.getElementById('asset-dir-input').value = '';
     renderAssetDirs(data.dirs || []);
     document.getElementById('assets-count-badge').textContent = String(data.assetCount ?? 0);
+    const segAssetsAdd = document.getElementById('seg-count-assets');
+    if (segAssetsAdd) segAssetsAdd.textContent = String(data.assetCount ?? 0);
     setFeedback('asset-feedback', t('assetsScanned', { count: data.assetCount ?? 0 }));
     void loadStatus();
   } catch (err) {
@@ -1470,6 +1484,8 @@ async function removeAssetDir(path) {
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
     renderAssetDirs(data.dirs || []);
     document.getElementById('assets-count-badge').textContent = String(data.assetCount ?? 0);
+    const segAssetsAdd = document.getElementById('seg-count-assets');
+    if (segAssetsAdd) segAssetsAdd.textContent = String(data.assetCount ?? 0);
     setFeedback('asset-feedback', '');
     void loadStatus();
   } catch (err) {
@@ -1481,6 +1497,8 @@ function renderICCProfiles(profiles = []) {
   currentICCProfiles = profiles || [];
   const badge = document.getElementById('icc-count-badge');
   if (badge) badge.textContent = String(currentICCProfiles.length);
+  const segIcc = document.getElementById('seg-count-icc');
+  if (segIcc) segIcc.textContent = String(currentICCProfiles.length);
   const listEl = document.getElementById('icc-list');
   if (!listEl) return;
   listEl.innerHTML = '';
@@ -1493,9 +1511,11 @@ function renderICCProfiles(profiles = []) {
     name.title = p.name;
     const tags = document.createElement('div');
     tags.className = 'pd-icc-row__tags';
+    const csCode = String(p.colorSpace || 'RGB').toUpperCase();
     const cs = document.createElement('span');
-    cs.className = 'pd-catalog-tag pd-catalog-tag--license';
-    cs.textContent = p.colorSpace || 'RGB';
+    const csClass = csCode === 'CMYK' ? 'pd-icc-cmyk' : csCode === 'GRAY' ? 'pd-icc-gray' : csCode === 'LAB' ? 'pd-icc-lab' : 'pd-icc-rgb';
+    cs.className = `pd-icc-space ${csClass}`;
+    cs.textContent = csCode;
     const dc = document.createElement('span');
     dc.className = 'pd-catalog-tag';
     dc.textContent = p.deviceClass || 'profile';
@@ -1505,12 +1525,184 @@ function renderICCProfiles(profiles = []) {
   }
 }
 
+let currentModels = [];
+let modelsPollTimer = null;
+
+function formatMB(bytes) {
+  return `${(Number(bytes || 0) / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function renderModels(list = []) {
+  currentModels = list || [];
+  const installedCount = currentModels.filter((m) => m.installed).length;
+  const segModels = document.getElementById('seg-count-models');
+  if (segModels) segModels.textContent = `${installedCount}/${currentModels.length}`;
+  const listEl = document.getElementById('models-list');
+  if (!listEl) return;
+  listEl.innerHTML = '';
+
+  let anyDownloading = false;
+  for (const m of currentModels) {
+    if (m.downloading) anyDownloading = true;
+    const row = document.createElement('div');
+    row.className = `pd-model-row${m.error ? ' is-error' : ''}`;
+    row.dataset.modelId = m.id;
+
+    const top = document.createElement('div');
+    top.className = 'pd-model-row__top';
+
+    const info = document.createElement('div');
+    info.className = 'pd-model-row__info';
+
+    const titleRow = document.createElement('div');
+    titleRow.className = 'pd-model-row__title';
+    const nameEl = document.createElement('strong');
+    nameEl.textContent = m.tier === 'quality' ? t('modelQualityName') : t('modelFastName');
+    const sizeBadge = document.createElement('span');
+    sizeBadge.className = 'pd-badge pd-badge--neutral pd-mono';
+    sizeBadge.textContent = formatMB(m.bytes);
+    const licBadge = document.createElement('span');
+    licBadge.className = 'pd-badge pd-badge--neutral';
+    licBadge.textContent = m.license || 'Apache-2.0';
+    titleRow.append(nameEl, sizeBadge, licBadge);
+    if (m.installed) {
+      const readyBadge = document.createElement('span');
+      readyBadge.className = 'pd-badge pd-badge--success';
+      readyBadge.textContent = t('modelInstalled');
+      titleRow.appendChild(readyBadge);
+    }
+
+    const meta = document.createElement('span');
+    meta.className = 'pd-muted pd-mono';
+    meta.textContent = `${m.file} · ${m.input?.width || 320}×${m.input?.height || 320} · SHA-256`;
+    info.append(titleRow, meta);
+
+    const actions = document.createElement('div');
+    actions.className = 'pd-model-row__actions';
+    if (m.downloading) {
+      const pct = Math.round((m.progress || 0) * 100);
+      const pctLabel = document.createElement('span');
+      pctLabel.className = 'pd-muted';
+      pctLabel.textContent = t('modelDownloading', { pct });
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'pd-btn pd-btn--sm pd-btn--ghost';
+      cancelBtn.textContent = t('modelCancelBtn');
+      cancelBtn.addEventListener('click', () => void cancelModelDownload(m.jobId));
+      actions.append(pctLabel, cancelBtn);
+    } else if (m.installed) {
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'pd-btn pd-btn--sm pd-btn--ghost';
+      delBtn.textContent = t('modelRemoveBtn');
+      delBtn.addEventListener('click', () => void removeModel(m.id));
+      actions.appendChild(delBtn);
+    } else {
+      const dlBtn = document.createElement('button');
+      dlBtn.type = 'button';
+      dlBtn.className = 'pd-btn pd-btn--sm pd-btn--primary';
+      dlBtn.textContent = t('modelDownloadBtn');
+      dlBtn.addEventListener('click', () => void startModelDownload(m.id));
+      actions.appendChild(dlBtn);
+    }
+
+    top.append(info, actions);
+    row.appendChild(top);
+
+    if (m.downloading) {
+      const track = document.createElement('div');
+      track.className = 'pd-progress-track';
+      const fill = document.createElement('div');
+      fill.className = 'pd-progress-fill';
+      fill.style.width = `${Math.max(4, Math.round((m.progress || 0) * 100))}%`;
+      track.appendChild(fill);
+      row.appendChild(track);
+    }
+    if (m.error) {
+      const errEl = document.createElement('div');
+      errEl.className = 'pd-dir-feedback is-error';
+      errEl.textContent = m.error;
+      row.appendChild(errEl);
+    }
+    listEl.appendChild(row);
+  }
+
+  if (anyDownloading && !modelsPollTimer) {
+    modelsPollTimer = setInterval(() => void refreshModels(), 800);
+  } else if (!anyDownloading && modelsPollTimer) {
+    clearInterval(modelsPollTimer);
+    modelsPollTimer = null;
+  }
+}
+
+async function refreshModels() {
+  try {
+    const res = await fetch('/api/models');
+    if (res.ok) {
+      const data = await res.json();
+      renderModels(data.models || []);
+    }
+  } catch {
+    // ignore transient errors
+  }
+}
+
+async function startModelDownload(modelId) {
+  try {
+    const res = await fetch('/api/models/download', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ modelId }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      renderModels(data.models || []);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+async function cancelModelDownload(jobId) {
+  if (!jobId) return;
+  try {
+    const res = await fetch('/api/models/cancel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      renderModels(data.models || []);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+async function removeModel(modelId) {
+  try {
+    const res = await fetch('/api/models', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ modelId }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      renderModels(data.models || []);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 async function loadStudio(refreshICC = false) {
   try {
-    const [wsRes, astRes, iccRes] = await Promise.all([
+    const [wsRes, astRes, iccRes, modRes] = await Promise.all([
       fetch('/api/workspace-dirs'),
       fetch('/api/assets'),
       fetch('/api/icc', { method: refreshICC ? 'POST' : 'GET' }),
+      fetch('/api/models'),
     ]);
     if (wsRes.ok) {
       const wsData = await wsRes.json();
@@ -1519,11 +1711,18 @@ async function loadStudio(refreshICC = false) {
     if (astRes.ok) {
       const astData = await astRes.json();
       renderAssetDirs(astData.dirs || []);
-      document.getElementById('assets-count-badge').textContent = String((astData.assets || []).length);
+      const count = String((astData.assets || []).length);
+      document.getElementById('assets-count-badge').textContent = count;
+      const segAssets = document.getElementById('seg-count-assets');
+      if (segAssets) segAssets.textContent = count;
     }
     if (iccRes.ok) {
       const iccData = await iccRes.json();
       renderICCProfiles(iccData.profiles || []);
+    }
+    if (modRes.ok) {
+      const modData = await modRes.json();
+      renderModels(modData.models || []);
     }
     studioLoaded = true;
   } catch {
@@ -1532,6 +1731,16 @@ async function loadStudio(refreshICC = false) {
 }
 
 function setupStudioTab() {
+  const segButtons = document.querySelectorAll('.pd-seg-tab');
+  segButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const pane = btn.dataset.studioPane;
+      segButtons.forEach((b) => b.classList.toggle('is-active', b === btn));
+      document.querySelectorAll('.pd-studio-pane').forEach((p) => {
+        p.classList.toggle('is-active', p.id === `studio-pane-${pane}`);
+      });
+    });
+  });
   document.getElementById('add-ws-btn')?.addEventListener('click', () => {
     void addWorkspaceDir(document.getElementById('ws-dir-input').value);
   });
@@ -1572,6 +1781,8 @@ function setupStudioTab() {
       if (!data.cancelled) {
         renderAssetDirs(data.dirs || []);
         document.getElementById('assets-count-badge').textContent = String(data.assetCount ?? 0);
+    const segAssetsAdd = document.getElementById('seg-count-assets');
+    if (segAssetsAdd) segAssetsAdd.textContent = String(data.assetCount ?? 0);
         void loadStatus();
       }
     } catch (err) {
