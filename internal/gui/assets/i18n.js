@@ -282,7 +282,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "No local asset folders added yet.",
     "assetsScanned": "{count} local assets ready",
     "iccTitle": "System ICC Color Profiles",
-    "iccDesc": "Automatically scanned OS color profiles for soft proofing and CMYK/P3 export."
+    "iccDesc": "Automatically scanned OS color profiles for soft proofing and CMYK/P3 export.",
+    "checkUpdateBtn": "Check for Updates",
+    "checkingUpdate": "Checking for updates…",
+    "upToDate": "You are up to date (v{version}).",
+    "updateAvailableTitle": "PhotoDew Agent v{version} is available",
+    "updateAvailableDesc": "Download, verify SHA-256 checksum, and restart automatically in one click.",
+    "updateNowBtn": "Update & Restart",
+    "updateDownloading": "Downloading update…",
+    "updateVerifying": "Verifying SHA-256 signature…",
+    "updateInstalling": "Installing & restarting…",
+    "updateError": "Update failed: {err}"
   },
   "zh-CN": {
     "navOverview": "概览",
@@ -381,7 +391,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "尚未添加任何本地素材文件夹。",
     "assetsScanned": "{count} 个本地素材已就绪",
     "iccTitle": "系统 ICC 色彩配置文件",
-    "iccDesc": "自动扫描操作系统色彩配置文件，用于软打样和 CMYK/P3 导出。"
+    "iccDesc": "自动扫描操作系统色彩配置文件，用于软打样和 CMYK/P3 导出。",
+    "checkUpdateBtn": "检查更新",
+    "checkingUpdate": "正在检查更新…",
+    "upToDate": "已是最新版本 (v{version})。",
+    "updateAvailableTitle": "PhotoDew Agent v{version} 现已可用",
+    "updateAvailableDesc": "一键自动下载、校验 SHA-256 校验和并重启。",
+    "updateNowBtn": "更新并重启",
+    "updateDownloading": "正在下载更新…",
+    "updateVerifying": "正在校验 SHA-256 签名…",
+    "updateInstalling": "正在安装并重启…",
+    "updateError": "更新失败：{err}"
   },
   "zh-TW": {
     "navOverview": "總覽",
@@ -480,7 +500,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "尚未新增任何本機素材資料夾。",
     "assetsScanned": "{count} 個本機素材已就緒",
     "iccTitle": "系統 ICC 色彩描述檔",
-    "iccDesc": "自動掃描作業系統色彩描述檔，用於軟校樣與 CMYK/P3 匯出。"
+    "iccDesc": "自動掃描作業系統色彩描述檔，用於軟校樣與 CMYK/P3 匯出。",
+    "checkUpdateBtn": "檢查更新",
+    "checkingUpdate": "正在檢查更新…",
+    "upToDate": "目前已是最新版本 (v{version})。",
+    "updateAvailableTitle": "PhotoDew Agent v{version} 現已推出",
+    "updateAvailableDesc": "一鍵自動下載、驗證 SHA-256 校驗碼並重新啟動。",
+    "updateNowBtn": "更新並重新啟動",
+    "updateDownloading": "正在下載更新…",
+    "updateVerifying": "正在驗證 SHA-256 簽章…",
+    "updateInstalling": "正在安裝並重新啟動…",
+    "updateError": "更新失敗：{err}"
   },
   "ja": {
     "navOverview": "概要",
@@ -579,7 +609,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "ローカル素材フォルダはまだ追加されていません。",
     "assetsScanned": "{count} 件のローカル素材が利用可能",
     "iccTitle": "システム ICC カラープロファイル",
-    "iccDesc": "ソフトプルーフや CMYK/P3 書き出し用に OS のカラープロファイルを自動スキャンします。"
+    "iccDesc": "ソフトプルーフや CMYK/P3 書き出し用に OS のカラープロファイルを自動スキャンします。",
+    "checkUpdateBtn": "アップデートを確認",
+    "checkingUpdate": "アップデートを確認しています…",
+    "upToDate": "最新バージョンです (v{version})。",
+    "updateAvailableTitle": "PhotoDew Agent v{version} が利用可能です",
+    "updateAvailableDesc": "ワンクリックでダウンロード、SHA-256 チェックサムの検証、自動再起動を行います。",
+    "updateNowBtn": "アップデートして再起動",
+    "updateDownloading": "アップデートをダウンロード中…",
+    "updateVerifying": "SHA-256 署名を検証中…",
+    "updateInstalling": "インストールして再起動中…",
+    "updateError": "アップデートに失敗しました: {err}"
   },
   "ko": {
     "navOverview": "개요",
@@ -678,7 +718,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "추가된 로컬 에셋 폴더가 아직 없습니다.",
     "assetsScanned": "{count}개 로컬 에셋 준비 완료",
     "iccTitle": "시스템 ICC 색상 프로필",
-    "iccDesc": "소프트 교정 및 CMYK/P3 내보내기를 위해 OS 색상 프로필을 자동으로 스캔합니다."
+    "iccDesc": "소프트 교정 및 CMYK/P3 내보내기를 위해 OS 색상 프로필을 자동으로 스캔합니다.",
+    "checkUpdateBtn": "업데이트 확인",
+    "checkingUpdate": "업데이트 확인 중…",
+    "upToDate": "최신 버전입니다 (v{version}).",
+    "updateAvailableTitle": "PhotoDew Agent v{version} 사용 가능",
+    "updateAvailableDesc": "한 번의 클릭으로 다운로드, SHA-256 체크섬 검증 및 자동 재시작을 진행합니다.",
+    "updateNowBtn": "업데이트 및 재시작",
+    "updateDownloading": "업데이트 다운로드 중…",
+    "updateVerifying": "SHA-256 서명 검증 중…",
+    "updateInstalling": "설치 및 재시작 중…",
+    "updateError": "업데이트 실패: {err}"
   },
   "es": {
     "navOverview": "Resumen",
@@ -777,7 +827,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "Aún no se han añadido carpetas de recursos locales.",
     "assetsScanned": "{count} recursos locales listos",
     "iccTitle": "Perfiles de color ICC del sistema",
-    "iccDesc": "Perfiles de color del sistema operativo escaneados automáticamente para pruebas en pantalla y exportación CMYK/P3."
+    "iccDesc": "Perfiles de color del sistema operativo escaneados automáticamente para pruebas en pantalla y exportación CMYK/P3.",
+    "checkUpdateBtn": "Buscar actualizaciones",
+    "checkingUpdate": "Buscando actualizaciones…",
+    "upToDate": "Tienes la última versión (v{version}).",
+    "updateAvailableTitle": "PhotoDew Agent v{version} está disponible",
+    "updateAvailableDesc": "Descarga, verifica la suma de comprobación SHA-256 y reinicia automáticamente en un clic.",
+    "updateNowBtn": "Actualizar y reiniciar",
+    "updateDownloading": "Descargando actualización…",
+    "updateVerifying": "Verificando firma SHA-256…",
+    "updateInstalling": "Instalando y reiniciando…",
+    "updateError": "Error al actualizar: {err}"
   },
   "fr": {
     "navOverview": "Aperçu",
@@ -876,7 +936,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "Aucun dossier de ressources locales ajouté pour le moment.",
     "assetsScanned": "{count} ressources locales prêtes",
     "iccTitle": "Profils colorimétriques ICC du système",
-    "iccDesc": "Profils colorimétriques du système d'exploitation analysés automatiquement pour l'épreuvage écran et l'exportation CMYK/P3."
+    "iccDesc": "Profils colorimétriques du système d'exploitation analysés automatiquement pour l'épreuvage écran et l'exportation CMYK/P3.",
+    "checkUpdateBtn": "Rechercher les mises à jour",
+    "checkingUpdate": "Recherche de mises à jour…",
+    "upToDate": "Vous utilisez la dernière version (v{version}).",
+    "updateAvailableTitle": "PhotoDew Agent v{version} est disponible",
+    "updateAvailableDesc": "Téléchargez, vérifiez la somme de contrôle SHA-256 et redémarrez automatiquement en un clic.",
+    "updateNowBtn": "Mettre à jour et redémarrer",
+    "updateDownloading": "Téléchargement de la mise à jour…",
+    "updateVerifying": "Vérification de la signature SHA-256…",
+    "updateInstalling": "Installation et redémarrage…",
+    "updateError": "Échec de la mise à jour : {err}"
   },
   "de": {
     "navOverview": "Übersicht",
@@ -975,7 +1045,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "Noch keine lokalen Asset-Ordner hinzugefügt.",
     "assetsScanned": "{count} lokale Assets bereit",
     "iccTitle": "System-ICC-Farbprofile",
-    "iccDesc": "Automatisch gescannte Betriebssystem-Farbprofile für Softproofing und CMYK/P3-Export."
+    "iccDesc": "Automatisch gescannte Betriebssystem-Farbprofile für Softproofing und CMYK/P3-Export.",
+    "checkUpdateBtn": "Nach Updates suchen",
+    "checkingUpdate": "Suche nach Updates…",
+    "upToDate": "Sie sind auf dem neuesten Stand (v{version}).",
+    "updateAvailableTitle": "PhotoDew Agent v{version} ist verfügbar",
+    "updateAvailableDesc": "Mit einem Klick herunterladen, SHA-256-Prüfsumme verifizieren und automatisch neu starten.",
+    "updateNowBtn": "Aktualisieren & neu starten",
+    "updateDownloading": "Update wird heruntergeladen…",
+    "updateVerifying": "SHA-256-Signatur wird überprüft…",
+    "updateInstalling": "Wird installiert & neu gestartet…",
+    "updateError": "Update fehlgeschlagen: {err}"
   },
   "pt-BR": {
     "navOverview": "Visão geral",
@@ -1074,7 +1154,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "Nenhuma pasta de recursos locais adicionada ainda.",
     "assetsScanned": "{count} recursos locais prontos",
     "iccTitle": "Perfis de cor ICC do sistema",
-    "iccDesc": "Perfis de cor do sistema operacional verificados automaticamente para prova em tela e exportação CMYK/P3."
+    "iccDesc": "Perfis de cor do sistema operacional verificados automaticamente para prova em tela e exportação CMYK/P3.",
+    "checkUpdateBtn": "Verificar atualizações",
+    "checkingUpdate": "Verificando atualizações…",
+    "upToDate": "Você já está na versão mais recente (v{version}).",
+    "updateAvailableTitle": "PhotoDew Agent v{version} está disponível",
+    "updateAvailableDesc": "Baixe, verifique a soma de verificação SHA-256 e reinicie automaticamente com um clique.",
+    "updateNowBtn": "Atualizar e reiniciar",
+    "updateDownloading": "Baixando atualização…",
+    "updateVerifying": "Verificando assinatura SHA-256…",
+    "updateInstalling": "Instalando e reiniciando…",
+    "updateError": "Falha na atualização: {err}"
   },
   "ru": {
     "navOverview": "Обзор",
@@ -1173,7 +1263,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "Локальные папки ресурсов пока не добавлены.",
     "assetsScanned": "Готово локальных ресурсов: {count}",
     "iccTitle": "Системные цветовые профили ICC",
-    "iccDesc": "Автоматически просканированные цветовые профили ОС для экранной цветопробы и экспорта в CMYK/P3."
+    "iccDesc": "Автоматически просканированные цветовые профили ОС для экранной цветопробы и экспорта в CMYK/P3.",
+    "checkUpdateBtn": "Проверить обновления",
+    "checkingUpdate": "Проверка обновлений…",
+    "upToDate": "Установлена последняя версия (v{version}).",
+    "updateAvailableTitle": "Доступен PhotoDew Agent v{version}",
+    "updateAvailableDesc": "Скачайте, проверьте контрольную сумму SHA-256 и автоматически перезапустите в один клик.",
+    "updateNowBtn": "Обновить и перезапустить",
+    "updateDownloading": "Загрузка обновления…",
+    "updateVerifying": "Проверка подписи SHA-256…",
+    "updateInstalling": "Установка и перезапуск…",
+    "updateError": "Ошибка обновления: {err}"
   },
   "it": {
     "navOverview": "Panoramica",
@@ -1272,7 +1372,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "Nessuna cartella di risorse locali ancora aggiunta.",
     "assetsScanned": "{count} risorse locali pronte",
     "iccTitle": "Profili colore ICC di sistema",
-    "iccDesc": "Profili colore del sistema operativo rilevati automaticamente per la prova colore a video e l'esportazione CMYK/P3."
+    "iccDesc": "Profili colore del sistema operativo rilevati automaticamente per la prova colore a video e l'esportazione CMYK/P3.",
+    "checkUpdateBtn": "Controlla aggiornamenti",
+    "checkingUpdate": "Controllo aggiornamenti in corso…",
+    "upToDate": "Hai già la versione più recente (v{version}).",
+    "updateAvailableTitle": "PhotoDew Agent v{version} è disponibile",
+    "updateAvailableDesc": "Scarica, verifica il checksum SHA-256 e riavvia automaticamente con un clic.",
+    "updateNowBtn": "Aggiorna e riavvia",
+    "updateDownloading": "Download dell'aggiornamento…",
+    "updateVerifying": "Verifica della firma SHA-256…",
+    "updateInstalling": "Installazione e riavvio…",
+    "updateError": "Aggiornamento non riuscito: {err}"
   },
   "vi": {
     "navOverview": "Tổng quan",
@@ -1371,7 +1481,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "Chưa có thư mục tài nguyên cục bộ nào được thêm.",
     "assetsScanned": "{count} tài nguyên cục bộ đã sẵn sàng",
     "iccTitle": "Hồ sơ màu ICC hệ thống",
-    "iccDesc": "Tự động quét hồ sơ màu của hệ điều hành để kiểm thử màu mềm và xuất CMYK/P3."
+    "iccDesc": "Tự động quét hồ sơ màu của hệ điều hành để kiểm thử màu mềm và xuất CMYK/P3.",
+    "checkUpdateBtn": "Kiểm tra cập nhật",
+    "checkingUpdate": "Đang kiểm tra cập nhật…",
+    "upToDate": "Bạn đang dùng phiên bản mới nhất (v{version}).",
+    "updateAvailableTitle": "Đã có PhotoDew Agent v{version}",
+    "updateAvailableDesc": "Tải xuống, xác minh mã kiểm tra SHA-256 và tự động khởi động lại chỉ với một cú nhấp.",
+    "updateNowBtn": "Cập nhật & Khởi động lại",
+    "updateDownloading": "Đang tải bản cập nhật…",
+    "updateVerifying": "Đang xác minh chữ ký SHA-256…",
+    "updateInstalling": "Đang cài đặt & khởi động lại…",
+    "updateError": "Cập nhật thất bại: {err}"
   },
   "th": {
     "navOverview": "ภาพรวม",
@@ -1470,7 +1590,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "ยังไม่ได้เพิ่มโฟลเดอร์แอสเซตในเครื่อง",
     "assetsScanned": "พร้อมใช้งาน {count} แอสเซตในเครื่อง",
     "iccTitle": "โปรไฟล์สี ICC ของระบบ",
-    "iccDesc": "สแกนโปรไฟล์สีของระบบปฏิบัติการโดยอัตโนมัติสำหรับการพิสูจน์อักษรสีบนหน้าจอและการส่งออก CMYK/P3"
+    "iccDesc": "สแกนโปรไฟล์สีของระบบปฏิบัติการโดยอัตโนมัติสำหรับการพิสูจน์อักษรสีบนหน้าจอและการส่งออก CMYK/P3",
+    "checkUpdateBtn": "ตรวจสอบการอัปเดต",
+    "checkingUpdate": "กำลังตรวจสอบการอัปเดต…",
+    "upToDate": "คุณใช้เวอร์ชันล่าสุดแล้ว (v{version})",
+    "updateAvailableTitle": "PhotoDew Agent v{version} พร้อมให้ใช้งานแล้ว",
+    "updateAvailableDesc": "ดาวน์โหลด ตรวจสอบค่าเช็กซัม SHA-256 และรีสตาร์ทอัตโนมัติได้ในคลิกเดียว",
+    "updateNowBtn": "อัปเดตและรีสตาร์ท",
+    "updateDownloading": "กำลังดาวน์โหลดการอัปเดต…",
+    "updateVerifying": "กำลังตรวจสอบลายเซ็น SHA-256…",
+    "updateInstalling": "กำลังติดตั้งและรีสตาร์ท…",
+    "updateError": "อัปเดตไม่สำเร็จ: {err}"
   },
   "ar": {
     "navOverview": "نظرة عامة",
@@ -1569,7 +1699,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "لم تتم إضافة أي مجلدات أصول محلية بعد.",
     "assetsScanned": "{count} أصل محلي جاهز",
     "iccTitle": "ملفات ألوان ICC للنظام",
-    "iccDesc": "ملفات ألوان نظام التشغيل الممسوحة تلقائيًا للتدقيق اللوني المرن وتصدير CMYK/P3."
+    "iccDesc": "ملفات ألوان نظام التشغيل الممسوحة تلقائيًا للتدقيق اللوني المرن وتصدير CMYK/P3.",
+    "checkUpdateBtn": "التحقق من التحديثات",
+    "checkingUpdate": "جارٍ التحقق من التحديثات…",
+    "upToDate": "لديك أحدث إصدار (v{version}).",
+    "updateAvailableTitle": "يتوفر PhotoDew Agent v{version}",
+    "updateAvailableDesc": "قم بالتنزيل والتحقق من قيمة SHA-256 وإعادة التشغيل تلقائيًا بنقرة واحدة.",
+    "updateNowBtn": "التحديث وإعادة التشغيل",
+    "updateDownloading": "جارٍ تنزيل التحديث…",
+    "updateVerifying": "جارٍ التحقق من توقيع SHA-256…",
+    "updateInstalling": "جارٍ التثبيت وإعادة التشغيل…",
+    "updateError": "فشل التحديث: {err}"
   },
   "id": {
     "navOverview": "Ringkasan",
@@ -1668,7 +1808,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "Belum ada folder aset lokal yang ditambahkan.",
     "assetsScanned": "{count} aset lokal siap",
     "iccTitle": "Profil Warna ICC Sistem",
-    "iccDesc": "Profil warna sistem operasi yang dipindai otomatis untuk soft proofing dan ekspor CMYK/P3."
+    "iccDesc": "Profil warna sistem operasi yang dipindai otomatis untuk soft proofing dan ekspor CMYK/P3.",
+    "checkUpdateBtn": "Periksa Pembaruan",
+    "checkingUpdate": "Memeriksa pembaruan…",
+    "upToDate": "Anda sudah menggunakan versi terbaru (v{version}).",
+    "updateAvailableTitle": "PhotoDew Agent v{version} tersedia",
+    "updateAvailableDesc": "Unduh, verifikasi checksum SHA-256, dan mulai ulang otomatis dalam satu klik.",
+    "updateNowBtn": "Perbarui & Mulai Ulang",
+    "updateDownloading": "Mengunduh pembaruan…",
+    "updateVerifying": "Memverifikasi tanda tangan SHA-256…",
+    "updateInstalling": "Memasang & memulai ulang…",
+    "updateError": "Pembaruan gagal: {err}"
   },
   "tr": {
     "navOverview": "Genel Bakış",
@@ -1767,7 +1917,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "Henüz yerel varlık klasörü eklenmedi.",
     "assetsScanned": "{count} yerel varlık hazır",
     "iccTitle": "Sistem ICC Renk Profilleri",
-    "iccDesc": "Ekran provası ve CMYK/P3 dışa aktarımı için otomatik taranan işletim sistemi renk profilleri."
+    "iccDesc": "Ekran provası ve CMYK/P3 dışa aktarımı için otomatik taranan işletim sistemi renk profilleri.",
+    "checkUpdateBtn": "Güncellemeleri Denetle",
+    "checkingUpdate": "Güncellemeler denetleniyor…",
+    "upToDate": "Güncelsiniz (v{version}).",
+    "updateAvailableTitle": "PhotoDew Agent v{version} kullanılabilir",
+    "updateAvailableDesc": "Tek tıkla indirin, SHA-256 sağlama toplamını doğrulayın ve otomatik olarak yeniden başlatın.",
+    "updateNowBtn": "Güncelle ve Yeniden Başlat",
+    "updateDownloading": "Güncelleme indiriliyor…",
+    "updateVerifying": "SHA-256 imzası doğrulanıyor…",
+    "updateInstalling": "Yükleniyor ve yeniden başlatılıyor…",
+    "updateError": "Güncelleme başarısız oldu: {err}"
   },
   "pl": {
     "navOverview": "Przegląd",
@@ -1866,7 +2026,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "Nie dodano jeszcze żadnych lokalnych folderów zasobów.",
     "assetsScanned": "Gotowe zasoby lokalne: {count}",
     "iccTitle": "Systemowe profile kolorów ICC",
-    "iccDesc": "Automatycznie przeskanowane profile kolorów systemu operacyjnego do próby kolorów na ekranie i eksportu CMYK/P3."
+    "iccDesc": "Automatycznie przeskanowane profile kolorów systemu operacyjnego do próby kolorów na ekranie i eksportu CMYK/P3.",
+    "checkUpdateBtn": "Sprawdź aktualizacje",
+    "checkingUpdate": "Sprawdzanie aktualizacji…",
+    "upToDate": "Masz najnowszą wersję (v{version}).",
+    "updateAvailableTitle": "Dostępna jest wersja PhotoDew Agent v{version}",
+    "updateAvailableDesc": "Pobierz, zweryfikuj sumę kontrolną SHA-256 i uruchom ponownie automatycznie jednym kliknięciem.",
+    "updateNowBtn": "Zaktualizuj i uruchom ponownie",
+    "updateDownloading": "Pobieranie aktualizacji…",
+    "updateVerifying": "Weryfikowanie podpisu SHA-256…",
+    "updateInstalling": "Instalowanie i ponowne uruchamianie…",
+    "updateError": "Aktualizacja nie powiodła się: {err}"
   },
   "nl": {
     "navOverview": "Overzicht",
@@ -1965,7 +2135,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "Nog geen lokale assetmappen toegevoegd.",
     "assetsScanned": "{count} lokale assets gereed",
     "iccTitle": "Systeem-ICC-kleurprofielen",
-    "iccDesc": "Automatisch gescande kleurprofielen van het besturingssysteem voor softproofing en CMYK/P3-export."
+    "iccDesc": "Automatisch gescande kleurprofielen van het besturingssysteem voor softproofing en CMYK/P3-export.",
+    "checkUpdateBtn": "Controleren op updates",
+    "checkingUpdate": "Controleren op updates…",
+    "upToDate": "Je bent up-to-date (v{version}).",
+    "updateAvailableTitle": "PhotoDew Agent v{version} is beschikbaar",
+    "updateAvailableDesc": "Download, verifieer de SHA-256-controlesom en herstart automatisch met één klik.",
+    "updateNowBtn": "Bijwerken en herstarten",
+    "updateDownloading": "Update downloaden…",
+    "updateVerifying": "SHA-256-handtekening verifiëren…",
+    "updateInstalling": "Installeren en herstarten…",
+    "updateError": "Update mislukt: {err}"
   },
   "uk": {
     "navOverview": "Огляд",
@@ -2064,7 +2244,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "Локальні папки ресурсів ще не додано.",
     "assetsScanned": "Готово локальних ресурсів: {count}",
     "iccTitle": "Системні колірні профілі ICC",
-    "iccDesc": "Автоматично проскановані колірні профілі ОС для екранної кольоропроби та експорту в CMYK/P3."
+    "iccDesc": "Автоматично проскановані колірні профілі ОС для екранної кольоропроби та експорту в CMYK/P3.",
+    "checkUpdateBtn": "Перевірити оновлення",
+    "checkingUpdate": "Перевірка оновлень…",
+    "upToDate": "У вас остання версія (v{version}).",
+    "updateAvailableTitle": "Доступний PhotoDew Agent v{version}",
+    "updateAvailableDesc": "Завантажте, перевірте контрольну суму SHA-256 і автоматично перезапустіть в один клік.",
+    "updateNowBtn": "Оновити й перезапустити",
+    "updateDownloading": "Завантаження оновлення…",
+    "updateVerifying": "Перевірка підпису SHA-256…",
+    "updateInstalling": "Встановлення й перезапуск…",
+    "updateError": "Помилка оновлення: {err}"
   },
   "cs": {
     "navOverview": "Přehled",
@@ -2163,7 +2353,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "Zatím nebyly přidány žádné místní složky s podklady.",
     "assetsScanned": "{count} místních podkladů připraveno",
     "iccTitle": "Systémové barevné profily ICC",
-    "iccDesc": "Automaticky načtené systémové barevné profily pro náhled tisku a export CMYK/P3."
+    "iccDesc": "Automaticky načtené systémové barevné profily pro náhled tisku a export CMYK/P3.",
+    "checkUpdateBtn": "Zkontrolovat aktualizace",
+    "checkingUpdate": "Kontrolují se aktualizace…",
+    "upToDate": "Máte nejnovější verzi (v{version}).",
+    "updateAvailableTitle": "Je k dispozici PhotoDew Agent v{version}",
+    "updateAvailableDesc": "Stáhněte, ověřte kontrolní součet SHA-256 a automaticky restartujte jedním kliknutím.",
+    "updateNowBtn": "Aktualizovat a restartovat",
+    "updateDownloading": "Stahování aktualizace…",
+    "updateVerifying": "Ověřování podpisu SHA-256…",
+    "updateInstalling": "Instalace a restartování…",
+    "updateError": "Aktualizace se nezdařila: {err}"
   },
   "sv": {
     "navOverview": "Översikt",
@@ -2262,7 +2462,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "Inga lokala resursmappar har lagts till ännu.",
     "assetsScanned": "{count} lokala resurser redo",
     "iccTitle": "Systemets ICC-färgprofiler",
-    "iccDesc": "Automatiskt inlästa OS-färgprofiler för korrekturvisning och CMYK/P3-export."
+    "iccDesc": "Automatiskt inlästa OS-färgprofiler för korrekturvisning och CMYK/P3-export.",
+    "checkUpdateBtn": "Sök efter uppdateringar",
+    "checkingUpdate": "Söker efter uppdateringar…",
+    "upToDate": "Du har den senaste versionen (v{version}).",
+    "updateAvailableTitle": "PhotoDew Agent v{version} är tillgänglig",
+    "updateAvailableDesc": "Ladda ned, verifiera SHA-256-kontrollsumman och starta om automatiskt med ett klick.",
+    "updateNowBtn": "Uppdatera och starta om",
+    "updateDownloading": "Laddar ned uppdatering…",
+    "updateVerifying": "Verifierar SHA-256-signatur…",
+    "updateInstalling": "Installerar och startar om…",
+    "updateError": "Uppdateringen misslyckades: {err}"
   },
   "ro": {
     "navOverview": "Prezentare generală",
@@ -2361,7 +2571,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "Nu a fost adăugat încă niciun dosar local de resurse.",
     "assetsScanned": "{count} resurse locale pregătite",
     "iccTitle": "Profiluri de culoare ICC de sistem",
-    "iccDesc": "Profiluri de culoare ale sistemului scanate automat pentru simulare de tipar și export CMYK/P3."
+    "iccDesc": "Profiluri de culoare ale sistemului scanate automat pentru simulare de tipar și export CMYK/P3.",
+    "checkUpdateBtn": "Verifică actualizările",
+    "checkingUpdate": "Se verifică actualizările…",
+    "upToDate": "Aveți cea mai recentă versiune (v{version}).",
+    "updateAvailableTitle": "PhotoDew Agent v{version} este disponibil",
+    "updateAvailableDesc": "Descărcați, verificați suma de control SHA-256 și reporniți automat cu un singur clic.",
+    "updateNowBtn": "Actualizează și repornește",
+    "updateDownloading": "Se descarcă actualizarea…",
+    "updateVerifying": "Se verifică semnătura SHA-256…",
+    "updateInstalling": "Se instalează și se repornește…",
+    "updateError": "Actualizarea a eșuat: {err}"
   },
   "hu": {
     "navOverview": "Áttekintés",
@@ -2460,7 +2680,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "Még nincs hozzáadva helyi eszközmappa.",
     "assetsScanned": "{count} helyi eszköz készen áll",
     "iccTitle": "Rendszerszintű ICC színprofilok",
-    "iccDesc": "Automatikusan beolvasott rendszer-színprofilok próbanyomathoz és CMYK/P3 exportáláshoz."
+    "iccDesc": "Automatikusan beolvasott rendszer-színprofilok próbanyomathoz és CMYK/P3 exportáláshoz.",
+    "checkUpdateBtn": "Frissítések keresése",
+    "checkingUpdate": "Frissítések keresése…",
+    "upToDate": "A legfrissebb verziót használja (v{version}).",
+    "updateAvailableTitle": "Elérhető a PhotoDew Agent v{version}",
+    "updateAvailableDesc": "Töltse le, ellenőrizze a SHA-256 ellenőrzőösszeget, és indítsa újra automatikusan egy kattintással.",
+    "updateNowBtn": "Frissítés és újraindítás",
+    "updateDownloading": "Frissítés letöltése…",
+    "updateVerifying": "SHA-256 aláírás ellenőrzése…",
+    "updateInstalling": "Telepítés és újraindítás…",
+    "updateError": "A frissítés sikertelen: {err}"
   },
   "el": {
     "navOverview": "Επισκόπηση",
@@ -2559,7 +2789,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "Δεν έχουν προστεθεί ακόμη τοπικοί φάκελοι στοιχείων.",
     "assetsScanned": "{count} τοπικά στοιχεία έτοιμα",
     "iccTitle": "Προφίλ χρώματος ICC συστήματος",
-    "iccDesc": "Αυτόματα σαρωμένα προφίλ χρώματος του λειτουργικού συστήματος για προεπισκόπηση εκτύπωσης και εξαγωγή CMYK/P3."
+    "iccDesc": "Αυτόματα σαρωμένα προφίλ χρώματος του λειτουργικού συστήματος για προεπισκόπηση εκτύπωσης και εξαγωγή CMYK/P3.",
+    "checkUpdateBtn": "Έλεγχος για ενημερώσεις",
+    "checkingUpdate": "Έλεγχος για ενημερώσεις…",
+    "upToDate": "Διαθέτετε την πιο πρόσφατη έκδοση (v{version}).",
+    "updateAvailableTitle": "Το PhotoDew Agent v{version} είναι διαθέσιμο",
+    "updateAvailableDesc": "Κατεβάστε, επαληθεύστε το άθροισμα ελέγχου SHA-256 και επανεκκινήστε αυτόματα με ένα κλικ.",
+    "updateNowBtn": "Ενημέρωση και επανεκκίνηση",
+    "updateDownloading": "Λήψη ενημέρωσης…",
+    "updateVerifying": "Επαλήθευση υπογραφής SHA-256…",
+    "updateInstalling": "Εγκατάσταση και επανεκκίνηση…",
+    "updateError": "Η ενημέρωση απέτυχε: {err}"
   },
   "he": {
     "navOverview": "סקירה כללית",
@@ -2658,7 +2898,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "עדיין לא נוספו תיקיות נכסים מקומיות.",
     "assetsScanned": "{count} נכסים מקומיים מוכנים",
     "iccTitle": "פרופילי צבע ICC של המערכת",
-    "iccDesc": "פרופילי צבע של מערכת ההפעלה שנסרקו אוטומטית להגהה דיגיטלית ולייצוא CMYK/P3."
+    "iccDesc": "פרופילי צבע של מערכת ההפעלה שנסרקו אוטומטית להגהה דיגיטלית ולייצוא CMYK/P3.",
+    "checkUpdateBtn": "בדוק עדכונים",
+    "checkingUpdate": "בודק עדכונים…",
+    "upToDate": "הגרסה שלך עדכנית (v{version}).",
+    "updateAvailableTitle": "PhotoDew Agent v{version} זמין להורדה",
+    "updateAvailableDesc": "הורדה, אימות סיכום ביקורת SHA-256 והפעלה מחדש אוטומטית בלחיצה אחת.",
+    "updateNowBtn": "עדכן והפעל מחדש",
+    "updateDownloading": "מוריד עדכון…",
+    "updateVerifying": "מאמת חתימת SHA-256…",
+    "updateInstalling": "מתקין ומפעיל מחדש…",
+    "updateError": "העדכון נכשל: {err}"
   },
   "fa": {
     "navOverview": "نمای کلی",
@@ -2757,7 +3007,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "هنوز هیچ پوشه دارایی محلی اضافه نشده است.",
     "assetsScanned": "{count} دارایی محلی آماده است",
     "iccTitle": "پروفایل‌های رنگ ICC سیستم",
-    "iccDesc": "پروفایل‌های رنگ سیستم‌عامل که به‌طور خودکار برای پیش‌نمایش چاپ و خروجی CMYK/P3 اسکن شده‌اند."
+    "iccDesc": "پروفایل‌های رنگ سیستم‌عامل که به‌طور خودکار برای پیش‌نمایش چاپ و خروجی CMYK/P3 اسکن شده‌اند.",
+    "checkUpdateBtn": "بررسی به‌روزرسانی‌ها",
+    "checkingUpdate": "در حال بررسی به‌روزرسانی‌ها…",
+    "upToDate": "نسخه شما به‌روز است (v{version}).",
+    "updateAvailableTitle": "نسخه PhotoDew Agent v{version} در دسترس است",
+    "updateAvailableDesc": "دانلود، بررسی جمع کنترلی SHA-256 و راه‌اندازی مجدد خودکار با یک کلیک.",
+    "updateNowBtn": "به‌روزرسانی و راه‌اندازی مجدد",
+    "updateDownloading": "در حال دانلود به‌روزرسانی…",
+    "updateVerifying": "در حال بررسی امضای SHA-256…",
+    "updateInstalling": "در حال نصب و راه‌اندازی مجدد…",
+    "updateError": "به‌روزرسانی ناموفق بود: {err}"
   },
   "hi": {
     "navOverview": "अवलोकन",
@@ -2856,7 +3116,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "अभी तक कोई लोकल एसेट फ़ोल्डर नहीं जोड़ा गया है।",
     "assetsScanned": "{count} लोकल एसेट्स तैयार हैं",
     "iccTitle": "सिस्टम ICC कलर प्रोफ़ाइल",
-    "iccDesc": "सॉफ़्ट प्रूफ़िंग और CMYK/P3 एक्सपोर्ट के लिए स्वचालित रूप से स्कैन किए गए ओएस कलर प्रोफ़ाइल।"
+    "iccDesc": "सॉफ़्ट प्रूफ़िंग और CMYK/P3 एक्सपोर्ट के लिए स्वचालित रूप से स्कैन किए गए ओएस कलर प्रोफ़ाइल।",
+    "checkUpdateBtn": "अपडेट जांचें",
+    "checkingUpdate": "अपडेट की जांच हो रही है…",
+    "upToDate": "आप नवीनतम संस्करण पर हैं (v{version}).",
+    "updateAvailableTitle": "PhotoDew Agent v{version} उपलब्ध है",
+    "updateAvailableDesc": "एक क्लिक में डाउनलोड करें, SHA-256 चेकसम सत्यापित करें और स्वचालित रूप से पुनरारंभ करें।",
+    "updateNowBtn": "अपडेट करें और पुनरारंभ करें",
+    "updateDownloading": "अपडेट डाउनलोड हो रहा है…",
+    "updateVerifying": "SHA-256 हस्ताक्षर सत्यापित हो रहा है…",
+    "updateInstalling": "इंस्टॉल और पुनरारंभ हो रहा है…",
+    "updateError": "अपडेट विफल रहा: {err}"
   },
   "bn": {
     "navOverview": "সংক্ষিপ্তসার",
@@ -2955,7 +3225,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "এখনও কোনো লোকাল অ্যাসেট ফোল্ডার যোগ করা হয়নি।",
     "assetsScanned": "{count}টি লোকাল অ্যাসেট প্রস্তুত",
     "iccTitle": "সিস্টেম ICC কালার প্রোফাইল",
-    "iccDesc": "সফট প্রুফিং এবং CMYK/P3 এক্সপোর্টের জন্য স্বয়ংক্রিয়ভাবে স্ক্যান করা OS কালার প্রোফাইল।"
+    "iccDesc": "সফট প্রুফিং এবং CMYK/P3 এক্সপোর্টের জন্য স্বয়ংক্রিয়ভাবে স্ক্যান করা OS কালার প্রোফাইল।",
+    "checkUpdateBtn": "আপডেট পরীক্ষা করুন",
+    "checkingUpdate": "আপডেট পরীক্ষা করা হচ্ছে…",
+    "upToDate": "আপনি সর্বশেষ সংস্করণে আছেন (v{version})।",
+    "updateAvailableTitle": "PhotoDew Agent v{version} উপলব্ধ",
+    "updateAvailableDesc": "এক ক্লিকে ডাউনলোড করুন, SHA-256 চেকসাম যাচাই করুন এবং স্বয়ংক্রিয়ভাবে পুনরায় চালু করুন।",
+    "updateNowBtn": "আপডেট ও রিস্টার্ট করুন",
+    "updateDownloading": "আপডেট ডাউনলোড হচ্ছে…",
+    "updateVerifying": "SHA-256 স্বাক্ষর যাচাই করা হচ্ছে…",
+    "updateInstalling": "ইনস্টল ও রিস্টার্ট হচ্ছে…",
+    "updateError": "আপডেট ব্যর্থ হয়েছে: {err}"
   },
   "ms": {
     "navOverview": "Gambaran Keseluruhan",
@@ -3054,7 +3334,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "Belum ada folder aset tempatan yang ditambah.",
     "assetsScanned": "{count} aset tempatan sedia",
     "iccTitle": "Profil Warna ICC Sistem",
-    "iccDesc": "Profil warna OS yang diimbas secara automatik untuk pruf lembut dan eksport CMYK/P3."
+    "iccDesc": "Profil warna OS yang diimbas secara automatik untuk pruf lembut dan eksport CMYK/P3.",
+    "checkUpdateBtn": "Semak Kemas Kini",
+    "checkingUpdate": "Menyemak kemas kini…",
+    "upToDate": "Anda menggunakan versi terkini (v{version}).",
+    "updateAvailableTitle": "PhotoDew Agent v{version} tersedia",
+    "updateAvailableDesc": "Muat turun, sahkan hasil tambah semak SHA-256 dan mula semula secara automatik dengan satu klik.",
+    "updateNowBtn": "Kemas Kini & Mula Semula",
+    "updateDownloading": "Memuat turun kemas kini…",
+    "updateVerifying": "Mengesahkan tandatangan SHA-256…",
+    "updateInstalling": "Memasang & memulakan semula…",
+    "updateError": "Kemas kini gagal: {err}"
   },
   "da": {
     "navOverview": "Oversigt",
@@ -3153,7 +3443,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "Ingen lokale ressourcemapper tilføjet endnu.",
     "assetsScanned": "{count} lokale ressourcer klar",
     "iccTitle": "Systemets ICC-farveprofiler",
-    "iccDesc": "Automatisk scannede OS-farveprofiler til softproofing og CMYK/P3-eksport."
+    "iccDesc": "Automatisk scannede OS-farveprofiler til softproofing og CMYK/P3-eksport.",
+    "checkUpdateBtn": "Søg efter opdateringer",
+    "checkingUpdate": "Søger efter opdateringer…",
+    "upToDate": "Du er opdateret (v{version}).",
+    "updateAvailableTitle": "PhotoDew Agent v{version} er tilgængelig",
+    "updateAvailableDesc": "Download, bekræft SHA-256-kontrolsum, og genstart automatisk med ét klik.",
+    "updateNowBtn": "Opdater og genstart",
+    "updateDownloading": "Downloader opdatering…",
+    "updateVerifying": "Bekræfter SHA-256-signatur…",
+    "updateInstalling": "Installerer og genstarter…",
+    "updateError": "Opdatering mislykkedes: {err}"
   },
   "fi": {
     "navOverview": "Yleiskatsaus",
@@ -3252,7 +3552,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "Paikallisia resurssikansioita ei ole vielä lisätty.",
     "assetsScanned": "{count} paikallista resurssia valmiina",
     "iccTitle": "Järjestelmän ICC-väriprofiilit",
-    "iccDesc": "Automaattisesti luetut käyttöjärjestelmän väriprofiilit vedostukseen ja CMYK/P3-vientiin."
+    "iccDesc": "Automaattisesti luetut käyttöjärjestelmän väriprofiilit vedostukseen ja CMYK/P3-vientiin.",
+    "checkUpdateBtn": "Tarkista päivitykset",
+    "checkingUpdate": "Tarkistetaan päivityksiä…",
+    "upToDate": "Käytät uusinta versiota (v{version}).",
+    "updateAvailableTitle": "PhotoDew Agent v{version} on saatavilla",
+    "updateAvailableDesc": "Lataa, vahvista SHA-256-tarkistussumma ja käynnistä uudelleen automaattisesti yhdellä napsautuksella.",
+    "updateNowBtn": "Päivitä ja käynnistä uudelleen",
+    "updateDownloading": "Ladataan päivitystä…",
+    "updateVerifying": "Vahvistetaan SHA-256-allekirjoitusta…",
+    "updateInstalling": "Asennetaan ja käynnistetään uudelleen…",
+    "updateError": "Päivitys epäonnistui: {err}"
   },
   "nb": {
     "navOverview": "Oversikt",
@@ -3351,7 +3661,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "Ingen lokale ressursmapper lagt til ennå.",
     "assetsScanned": "{count} lokale ressurser klare",
     "iccTitle": "Systemets ICC-fargeprofiler",
-    "iccDesc": "Automatisk skannede OS-fargeprofiler for korrekturvisning og CMYK/P3-eksport."
+    "iccDesc": "Automatisk skannede OS-fargeprofiler for korrekturvisning og CMYK/P3-eksport.",
+    "checkUpdateBtn": "Se etter oppdateringer",
+    "checkingUpdate": "Ser etter oppdateringer…",
+    "upToDate": "Du har nyeste versjon (v{version}).",
+    "updateAvailableTitle": "PhotoDew Agent v{version} er tilgjengelig",
+    "updateAvailableDesc": "Last ned, bekreft SHA-256-sjekksum og start på nytt automatisk med ett klikk.",
+    "updateNowBtn": "Oppdater og start på nytt",
+    "updateDownloading": "Laster ned oppdatering…",
+    "updateVerifying": "Bekrefter SHA-256-signatur…",
+    "updateInstalling": "Installerer og starter på nytt…",
+    "updateError": "Oppdatering mislyktes: {err}"
   },
   "sk": {
     "navOverview": "Prehľad",
@@ -3450,7 +3770,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "Zatiaľ neboli pridané žiadne lokálne priečinky s podkladmi.",
     "assetsScanned": "{count} lokálnych podkladov pripravených",
     "iccTitle": "Systémové farebné profily ICC",
-    "iccDesc": "Automaticky načítané systémové farebné profily pre náhľad tlače a export CMYK/P3."
+    "iccDesc": "Automaticky načítané systémové farebné profily pre náhľad tlače a export CMYK/P3.",
+    "checkUpdateBtn": "Skontrolovať aktualizácie",
+    "checkingUpdate": "Kontrolujú sa aktualizácie…",
+    "upToDate": "Máte najnovšiu verziu (v{version}).",
+    "updateAvailableTitle": "Je dostupný PhotoDew Agent v{version}",
+    "updateAvailableDesc": "Stiahnite, overte kontrolný súčet SHA-256 a automaticky reštartujte jedným kliknutím.",
+    "updateNowBtn": "Aktualizovať a reštartovať",
+    "updateDownloading": "Sťahuje sa aktualizácia…",
+    "updateVerifying": "Overuje sa podpis SHA-256…",
+    "updateInstalling": "Inštaluje sa a reštartuje…",
+    "updateError": "Aktualizácia zlyhala: {err}"
   },
   "bg": {
     "navOverview": "Преглед",
@@ -3549,7 +3879,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "Все още не са добавени локални папки с ресурси.",
     "assetsScanned": "{count} локални ресурса са готови",
     "iccTitle": "Системни ICC цветови профили",
-    "iccDesc": "Автоматично сканирани системни цветови профили за предпечатен преглед и CMYK/P3 експорт."
+    "iccDesc": "Автоматично сканирани системни цветови профили за предпечатен преглед и CMYK/P3 експорт.",
+    "checkUpdateBtn": "Проверка за актуализации",
+    "checkingUpdate": "Проверка за актуализации…",
+    "upToDate": "Използвате най-новата версия (v{version}).",
+    "updateAvailableTitle": "Наличен е PhotoDew Agent v{version}",
+    "updateAvailableDesc": "Изтеглете, проверете контролната сума SHA-256 и рестартирайте автоматично с едно щракване.",
+    "updateNowBtn": "Актуализиране и рестартиране",
+    "updateDownloading": "Изтегляне на актуализацията…",
+    "updateVerifying": "Проверка на подписа SHA-256…",
+    "updateInstalling": "Инсталиране и рестартиране…",
+    "updateError": "Актуализацията не бе успешна: {err}"
   },
   "hr": {
     "navOverview": "Pregled",
@@ -3648,7 +3988,17 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "Još nije dodana nijedna lokalna mapa resursa.",
     "assetsScanned": "{count} lokalnih resursa spremno",
     "iccTitle": "Sustavni ICC profili boja",
-    "iccDesc": "Automatski skenirani profili boja operacijskog sustava za probni prikaz i CMYK/P3 izvoz."
+    "iccDesc": "Automatski skenirani profili boja operacijskog sustava za probni prikaz i CMYK/P3 izvoz.",
+    "checkUpdateBtn": "Provjeri ažuriranja",
+    "checkingUpdate": "Provjera ažuriranja…",
+    "upToDate": "Imate najnoviju verziju (v{version}).",
+    "updateAvailableTitle": "Dostupan je PhotoDew Agent v{version}",
+    "updateAvailableDesc": "Preuzmite, provjerite SHA-256 kontrolni zbroj i automatski ponovno pokrenite jednim klikom.",
+    "updateNowBtn": "Ažuriraj i ponovno pokreni",
+    "updateDownloading": "Preuzimanje ažuriranja…",
+    "updateVerifying": "Provjera SHA-256 potpisa…",
+    "updateInstalling": "Instaliranje i ponovno pokretanje…",
+    "updateError": "Ažuriranje nije uspjelo: {err}"
   },
   "ca": {
     "navOverview": "Resum",
@@ -3747,6 +4097,16 @@ window.PHOTODEW_MESSAGES = {
     "noAssetDirs": "Encara no s'ha afegit cap carpeta de recursos locals.",
     "assetsScanned": "{count} recursos locals a punt",
     "iccTitle": "Perfils de color ICC del sistema",
-    "iccDesc": "Perfils de color del sistema escanejats automàticament per a proves en pantalla i exportació CMYK/P3."
+    "iccDesc": "Perfils de color del sistema escanejats automàticament per a proves en pantalla i exportació CMYK/P3.",
+    "checkUpdateBtn": "Comprova si hi ha actualitzacions",
+    "checkingUpdate": "Comprovant actualitzacions…",
+    "upToDate": "Tens la darrera versió (v{version}).",
+    "updateAvailableTitle": "PhotoDew Agent v{version} està disponible",
+    "updateAvailableDesc": "Baixa, verifica la suma de comprovació SHA-256 i reinicia automàticament en un clic.",
+    "updateNowBtn": "Actualitza i reinicia",
+    "updateDownloading": "Baixant l'actualització…",
+    "updateVerifying": "Verificant la signatura SHA-256…",
+    "updateInstalling": "Instal·lant i reiniciant…",
+    "updateError": "Ha fallat l'actualització: {err}"
   }
 };

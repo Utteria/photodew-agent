@@ -343,6 +343,17 @@ body {
 }
 .pd-download-banner__actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 
+.pd-update-card {
+  border-color: var(--accent);
+  background: var(--card);
+}
+.pd-update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .pd-icc-list {
   display: flex;
   flex-direction: column;

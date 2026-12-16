@@ -31,6 +31,7 @@ type Config struct {
 	BindDirPicker     func(picker func() (string, error))
 	BindOpenURL       func(opener func(url string))
 	BindLocaleUpdater func(updater func(locale string))
+	BindQuit          func(quitter func())
 }
 
 type desktopApp struct {
@@ -76,6 +77,16 @@ func (a *desktopApp) startup(ctx context.Context) {
 			a.locale = norm
 			a.mu.Unlock()
 			updateTrayLabels(a.cfg.Endpoint, i18n.TrayFor(norm))
+		})
+	}
+	if a.cfg.BindQuit != nil {
+		a.cfg.BindQuit(func() {
+			a.mu.Lock()
+			a.quitting = true
+			a.mu.Unlock()
+			if a.ctx != nil {
+				runtime.Quit(a.ctx)
+			}
 		})
 	}
 	startTray(trayIconPNG, a.cfg.Endpoint, i18n.TrayFor(initialLocale), trayCallbacks{

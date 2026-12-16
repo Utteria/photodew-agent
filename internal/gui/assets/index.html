@@ -38,10 +38,30 @@
 
       <main class="pd-main">
         <section class="pd-panel is-active" id="tab-overview">
-          <header class="pd-head">
-            <h1 data-i18n="overviewTitle">Local Resource Bridge Running</h1>
-            <p data-i18n="overviewDesc">Safely bridges your local system and custom fonts to PhotoDew in your browser — 0 bytes ever uploaded.</p>
+          <header class="pd-head pd-head--row">
+            <div>
+              <h1 data-i18n="overviewTitle">Local Resource Bridge Running</h1>
+              <p data-i18n="overviewDesc">Safely bridges your local system and custom fonts to PhotoDew in your browser — 0 bytes ever uploaded.</p>
+            </div>
+            <button type="button" class="pd-btn pd-btn--sm" id="check-update-btn" data-i18n="checkUpdateBtn">Check for Updates</button>
           </header>
+
+          <div class="pd-card pd-update-card" id="update-banner" hidden>
+            <div class="pd-card__head">
+              <strong id="update-banner-title"></strong>
+              <span class="pd-badge" id="update-banner-ver"></span>
+            </div>
+            <p class="pd-muted" id="update-banner-desc" data-i18n="updateAvailableDesc">
+              Download, verify SHA-256 checksum, and restart automatically in one click.
+            </p>
+            <div class="pd-update-actions">
+              <button type="button" class="pd-btn pd-btn--primary pd-btn--sm" id="apply-update-btn" data-i18n="updateNowBtn">Update &amp; Restart</button>
+              <button type="button" class="pd-btn pd-btn--ghost pd-btn--sm" id="dismiss-update-btn" data-i18n="dismissBtn">Dismiss</button>
+              <span class="pd-dir-feedback" id="update-progress-text" aria-live="polite"></span>
+            </div>
+          </div>
+
+          <div class="pd-dir-feedback" id="update-feedback" aria-live="polite"></div>
 
           <div class="pd-stats">
             <div class="pd-stat-card">

@@ -21,7 +21,7 @@ jobs:
         with:
           go-version: '1.23'
       - name: Go race unit tests
-        run: go test -race -v ./internal/server/... ./internal/fonts/... ./internal/i18n/... ./internal/catalog/... ./internal/icc/... ./internal/assets/... ./internal/workspace/...
+        run: go test -race -v ./internal/server/... ./internal/fonts/... ./internal/i18n/... ./internal/catalog/... ./internal/updater/... ./internal/icc/... ./internal/assets/... ./internal/workspace/...
       - name: Install GTK / WebKit2GTK for native binary build
         run: |
           sudo apt-get update

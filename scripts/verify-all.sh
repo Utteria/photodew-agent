@@ -11,7 +11,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 echo "==> [1/3] Running Go unit tests (-race)..."
-go test -race -v ./internal/server/... ./internal/fonts/... ./internal/i18n/... ./internal/catalog/... ./internal/icc/... ./internal/assets/... ./internal/workspace/...
+go test -race -v ./internal/server/... ./internal/fonts/... ./internal/i18n/... ./internal/catalog/... ./internal/updater/... ./internal/icc/... ./internal/assets/... ./internal/workspace/...
 
 TMP_BIN="$(mktemp -t photodew-agent-e2e-XXXXXX)"
 trap 'rm -f "$TMP_BIN"' EXIT

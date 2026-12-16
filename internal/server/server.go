@@ -22,11 +22,12 @@ import (
 	"github.com/Utteria/photodew-agent/internal/fonts"
 	"github.com/Utteria/photodew-agent/internal/i18n"
 	"github.com/Utteria/photodew-agent/internal/icc"
+	"github.com/Utteria/photodew-agent/internal/updater"
 	"github.com/Utteria/photodew-agent/internal/workspace"
 )
 
 const (
-	AgentVersion    = "0.5.0"
+	AgentVersion    = "0.5.1"
 	ProtocolVersion = 1
 )
 
@@ -47,6 +48,7 @@ type Server struct {
 	ICC            *icc.Registry
 	Assets         *assets.Registry
 	Workspace      *workspace.Manager
+	Updater        *updater.Manager
 	GuiFS          fs.FS
 	PickDir        func() (string, error)
 	OpenURL        func(url string)
@@ -103,6 +105,7 @@ func New(addr, token string, reg *fonts.Registry, guiFS fs.FS) *Server {
 		ICC:            icc.NewRegistry(),
 		Assets:         assets.NewRegistry(""),
 		Workspace:      workspace.NewManager(""),
+		Updater:        updater.NewManager(AgentVersion),
 		GuiFS:          guiFS,
 		auditLog:       make([]AuditEntry, 0, 100),
 	}
@@ -536,6 +539,42 @@ func (s *Server) Handler() http.Handler {
 			cb(norm)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"locale": norm})
+	})
+
+	mux.HandleFunc("/api/update/check", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyLocalGUIOnly(w, r) {
+			return
+		}
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		force := r.URL.Query().Get("force") == "1"
+		st, err := s.Updater.Check(force)
+		if err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]any{
+				"error":          err.Error(),
+				"currentVersion": st.CurrentVersion,
+				"state":          st.State,
+			})
+			return
+		}
+		writeJSON(w, http.StatusOK, st)
+	})
+
+	mux.HandleFunc("/api/update/apply", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyLocalGUIOnly(w, r) {
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if err := s.Updater.Apply(); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, s.Updater.Status())
 	})
 
 	mux.HandleFunc("/api/catalog", func(w http.ResponseWriter, r *http.Request) {

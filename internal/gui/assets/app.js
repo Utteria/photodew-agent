@@ -1616,8 +1616,112 @@ function setupInfiniteScroll() {
 
 setupInfiniteScroll();
 
+// --- Auto-Update UI ---
+let latestUpdateStatus = null;
+let updateDismissedVersion = '';
+let updatePollTimer = null;
+
+function setUpdateFeedback(msg, isError = false) {
+  const el = document.getElementById('update-feedback');
+  if (!el) return;
+  el.textContent = msg || '';
+  el.classList.toggle('is-error', Boolean(isError));
+}
+
+function renderUpdateBanner(st) {
+  const banner = document.getElementById('update-banner');
+  const titleEl = document.getElementById('update-banner-title');
+  const verEl = document.getElementById('update-banner-ver');
+  const progressEl = document.getElementById('update-progress-text');
+  const applyBtn = document.getElementById('apply-update-btn');
+  if (!banner || !titleEl || !verEl || !applyBtn) return;
+
+  if (!st || !st.updateAvailable || st.latestVersion === updateDismissedVersion) {
+    banner.hidden = true;
+    return;
+  }
+
+  titleEl.textContent = t('updateAvailableTitle', { version: st.latestVersion });
+  verEl.textContent = `v${st.currentVersion} → v${st.latestVersion}`;
+  banner.hidden = false;
+
+  const busy = st.state === 'downloading' || st.state === 'verifying' || st.state === 'installing' || st.state === 'restarting';
+  applyBtn.disabled = busy;
+  if (progressEl) {
+    progressEl.classList.toggle('is-error', st.state === 'error');
+    if (st.state === 'downloading') progressEl.textContent = t('updateDownloading');
+    else if (st.state === 'verifying') progressEl.textContent = t('updateVerifying');
+    else if (st.state === 'installing' || st.state === 'restarting') progressEl.textContent = t('updateInstalling');
+    else if (st.state === 'error') progressEl.textContent = t('updateError', { err: st.error || '' });
+    else progressEl.textContent = '';
+  }
+}
+
+async function checkForUpdates(manual = false) {
+  const btn = document.getElementById('check-update-btn');
+  if (manual) {
+    if (btn) btn.disabled = true;
+    setUpdateFeedback(t('checkingUpdate'));
+  }
+  try {
+    const res = await fetch(`/api/update/check${manual ? '?force=1' : ''}`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    latestUpdateStatus = data;
+    if (manual) updateDismissedVersion = '';
+    renderUpdateBanner(data);
+    if (manual) {
+      setUpdateFeedback(
+        data.updateAvailable ? '' : t('upToDate', { version: data.currentVersion || '' }),
+      );
+    }
+    if (data.state === 'downloading' || data.state === 'verifying' || data.state === 'installing' || data.state === 'restarting') {
+      if (!updatePollTimer) {
+        updatePollTimer = setInterval(() => void checkForUpdates(false), 1200);
+      }
+    } else if (updatePollTimer) {
+      clearInterval(updatePollTimer);
+      updatePollTimer = null;
+    }
+  } catch (err) {
+    if (manual) {
+      setUpdateFeedback(t('updateError', { err: err.message || String(err) }), true);
+    }
+  } finally {
+    if (manual && btn) btn.disabled = false;
+  }
+}
+
+async function applyUpdateNow() {
+  const applyBtn = document.getElementById('apply-update-btn');
+  if (applyBtn) applyBtn.disabled = true;
+  try {
+    const res = await fetch('/api/update/apply', { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    latestUpdateStatus = data;
+    renderUpdateBanner(data);
+    if (!updatePollTimer) {
+      updatePollTimer = setInterval(() => void checkForUpdates(false), 1000);
+    }
+  } catch (err) {
+    if (applyBtn) applyBtn.disabled = false;
+    setUpdateFeedback(t('updateError', { err: err.message || String(err) }), true);
+  }
+}
+
+document.getElementById('check-update-btn')?.addEventListener('click', () => void checkForUpdates(true));
+document.getElementById('apply-update-btn')?.addEventListener('click', () => void applyUpdateNow());
+document.getElementById('dismiss-update-btn')?.addEventListener('click', () => {
+  if (latestUpdateStatus?.latestVersion) {
+    updateDismissedVersion = latestUpdateStatus.latestVersion;
+  }
+  renderUpdateBanner(latestUpdateStatus);
+});
+
 setupLocalePicker();
 setupTabs();
 void loadStatus();
 void loadFonts(false);
+setTimeout(() => void checkForUpdates(false), 2500);
 setInterval(() => void loadStatus(), 4000);

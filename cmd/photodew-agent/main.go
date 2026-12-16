@@ -101,6 +101,9 @@ func main() {
 		BindLocaleUpdater: func(updater func(locale string)) {
 			srv.SetOnLocaleChange(updater)
 		},
+		BindQuit: func(quitter func()) {
+			srv.Updater.SetOnRequestQuit(quitter)
+		},
 	}); err != nil {
 		log.Fatalf("desktop app exited: %v", err)
 	}
