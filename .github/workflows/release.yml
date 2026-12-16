@@ -117,9 +117,10 @@ jobs:
               echo "::error::No 'Developer ID Application' identity found in APPLE_CERT_P12_BASE64"
               exit 1
             fi
-            echo "Signing .app with: $SIGN_IDENTITY"
-            codesign --force --deep --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP_PATH"
+            echo "Signing .app with: $SIGN_IDENTITY (entitlements: disable-library-validation for ONNX Runtime)"
+            codesign --force --deep --options runtime --entitlements assets/entitlements.plist --timestamp --sign "$SIGN_IDENTITY" "$APP_PATH"
             codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+            codesign -d --entitlements - "$APP_PATH"
           else
             echo "::warning::APPLE_CERT_P12_BASE64 not set; building unsigned .dmg"
           fi
