@@ -83,6 +83,23 @@ jobs:
           </dict>
           </plist>
           EOF
+          mkdir -p "$APP_DIR/Contents/Frameworks"
+          ORT_VER="1.23.1"
+          ORT_ARCH="${{ matrix.goarch }}"
+          if [ "$ORT_ARCH" = "amd64" ]; then ORT_ARCH="x86_64"; fi
+          ORT_TGZ="onnxruntime-osx-${ORT_ARCH}-${ORT_VER}.tgz"
+          echo "Bundling ONNX Runtime (${ORT_TGZ}) into Frameworks..."
+          curl -fsSL --retry 3 "https://downloads.photodew.com/runtime/v${ORT_VER}/${ORT_TGZ}" -o "$RUNNER_TEMP/${ORT_TGZ}" || \
+            curl -fsSL --retry 3 "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VER}/${ORT_TGZ}" -o "$RUNNER_TEMP/${ORT_TGZ}"
+          mkdir -p "$RUNNER_TEMP/ort-extract"
+          tar -xzf "$RUNNER_TEMP/${ORT_TGZ}" -C "$RUNNER_TEMP/ort-extract"
+          ORT_DYLIB="$(find "$RUNNER_TEMP/ort-extract" -type f -name 'libonnxruntime.*.dylib' | head -n 1)"
+          if [ -z "$ORT_DYLIB" ]; then
+            echo "::error::Failed to locate libonnxruntime dylib in ${ORT_TGZ}"
+            exit 1
+          fi
+          cp "$ORT_DYLIB" "$APP_DIR/Contents/Frameworks/libonnxruntime.dylib"
+          chmod 755 "$APP_DIR/Contents/Frameworks/libonnxruntime.dylib"
           mkdir -p dmg-stage
           cp -R "$APP_DIR" dmg-stage/
           ln -s /Applications dmg-stage/Applications
@@ -117,10 +134,10 @@ jobs:
               echo "::error::No 'Developer ID Application' identity found in APPLE_CERT_P12_BASE64"
               exit 1
             fi
-            echo "Signing .app with: $SIGN_IDENTITY (entitlements: disable-library-validation for ONNX Runtime)"
-            codesign --force --deep --options runtime --entitlements assets/entitlements.plist --timestamp --sign "$SIGN_IDENTITY" "$APP_PATH"
+            echo "Signing bundled libonnxruntime.dylib and .app with strict Hardened Runtime: $SIGN_IDENTITY"
+            codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP_PATH/Contents/Frameworks/libonnxruntime.dylib"
+            codesign --force --deep --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP_PATH"
             codesign --verify --deep --strict --verbose=2 "$APP_PATH"
-            codesign -d --entitlements - "$APP_PATH"
           else
             echo "::warning::APPLE_CERT_P12_BASE64 not set; building unsigned .dmg"
           fi
@@ -188,7 +205,21 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           go build -tags production -trimpath -ldflags="-H windowsgui -s -w" -o "dist/photodew-agent.exe" ./cmd/photodew-agent
-          Compress-Archive -Path "dist/photodew-agent.exe", "README.md", "LICENSE" -DestinationPath "dist/PhotoDew-Agent-windows-${{ matrix.goarch }}-portable.zip" -Force
+          $ortVer = "1.23.1"
+          $ortArch = if ("${{ matrix.goarch }}" -eq "amd64") { "x64" } else { "arm64" }
+          $ortZip = "onnxruntime-win-$ortArch-$ortVer.zip"
+          $ortZipPath = Join-Path $env:RUNNER_TEMP $ortZip
+          try {
+            Invoke-WebRequest -Uri "https://downloads.photodew.com/runtime/v$ortVer/$ortZip" -OutFile $ortZipPath -UseBasicParsing
+          } catch {
+            Invoke-WebRequest -Uri "https://github.com/microsoft/onnxruntime/releases/download/v$ortVer/$ortZip" -OutFile $ortZipPath -UseBasicParsing
+          }
+          $ortDir = Join-Path $env:RUNNER_TEMP "ort-win"
+          Expand-Archive -Path $ortZipPath -DestinationPath $ortDir -Force
+          $ortDll = Get-ChildItem -Path $ortDir -Recurse -Filter "onnxruntime.dll" | Select-Object -First 1
+          if (-not $ortDll) { throw "onnxruntime.dll not found in $ortZip" }
+          Copy-Item $ortDll.FullName "dist/onnxruntime.dll" -Force
+          Compress-Archive -Path "dist/photodew-agent.exe", "dist/onnxruntime.dll", "README.md", "LICENSE" -DestinationPath "dist/PhotoDew-Agent-windows-${{ matrix.goarch }}-portable.zip" -Force
           $ver = if ($env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME.TrimStart('v') } else { '0.1.3' }
           $iss = @"
           [Setup]
@@ -205,6 +236,7 @@ jobs:
           ArchitecturesAllowed=x64compatible arm64
           [Files]
           Source: "dist\photodew-agent.exe"; DestDir: "{app}"; Flags: ignoreversion
+          Source: "dist\onnxruntime.dll"; DestDir: "{app}"; Flags: ignoreversion
           Source: "assets\icon.ico"; DestDir: "{app}"; Flags: ignoreversion
           [Icons]
           Name: "{group}\PhotoDew Agent"; Filename: "{app}\photodew-agent.exe"; IconFilename: "{app}\icon.ico"
@@ -249,8 +281,20 @@ jobs:
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           VERSION="${VERSION:-0.2.0}"
-          mkdir -p dist pkg/DEBIAN pkg/usr/local/bin pkg/usr/share/applications pkg/usr/share/icons/hicolor/512x512/apps
+          mkdir -p dist pkg/DEBIAN pkg/usr/local/bin pkg/usr/local/lib/photodew-agent pkg/usr/share/applications pkg/usr/share/icons/hicolor/512x512/apps
           go build -tags "production,webkit2_41" -trimpath -ldflags="-s -w" -o pkg/usr/local/bin/photodew-agent ./cmd/photodew-agent
+          ORT_VER="1.23.1"
+          ORT_ARCH="${{ matrix.goarch }}"
+          if [ "$ORT_ARCH" = "amd64" ]; then ORT_ARCH="x64"; else ORT_ARCH="aarch64"; fi
+          ORT_TGZ="onnxruntime-linux-${ORT_ARCH}-${ORT_VER}.tgz"
+          curl -fsSL --retry 3 "https://downloads.photodew.com/runtime/v${ORT_VER}/${ORT_TGZ}" -o "/tmp/${ORT_TGZ}" || \
+            curl -fsSL --retry 3 "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VER}/${ORT_TGZ}" -o "/tmp/${ORT_TGZ}"
+          mkdir -p /tmp/ort-linux
+          tar -xzf "/tmp/${ORT_TGZ}" -C /tmp/ort-linux
+          ORT_SO="$(find /tmp/ort-linux -type f -name 'libonnxruntime.so.*' | head -n 1)"
+          if [ -z "$ORT_SO" ]; then echo "libonnxruntime.so not found"; exit 1; fi
+          cp "$ORT_SO" pkg/usr/local/lib/photodew-agent/libonnxruntime.so
+          chmod 755 pkg/usr/local/lib/photodew-agent/libonnxruntime.so
           cp assets/icon-512.png pkg/usr/share/icons/hicolor/512x512/apps/photodew-agent.png
           tar -czf "dist/PhotoDew-Agent-linux-${{ matrix.goarch }}.tar.gz" -C pkg/usr/local/bin photodew-agent
           cat > pkg/DEBIAN/control <<EOF

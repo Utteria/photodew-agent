@@ -107,6 +107,32 @@ func (m *Manager) runtimeDir() string {
 	return filepath.Join(filepath.Dir(m.dir), "runtime", "v"+OnnxRuntimeVersion)
 }
 
+func findBundledRuntime(spec ortPlatformSpec) string {
+	exe, err := os.Executable()
+	if err != nil || exe == "" {
+		return ""
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil && resolved != "" {
+		exe = resolved
+	}
+	exeDir := filepath.Dir(exe)
+	candidates := []string{
+		// macOS .app bundle: PhotoDew Agent.app/Contents/Frameworks/libonnxruntime.dylib
+		filepath.Join(exeDir, "..", "Frameworks", spec.primaryLib),
+		// Windows / portable / same-dir layout: <exeDir>/onnxruntime.dll or libonnxruntime.so
+		filepath.Join(exeDir, spec.primaryLib),
+		// Linux .deb system layout
+		filepath.Join("/usr/local/lib/photodew-agent", spec.primaryLib),
+	}
+	for _, p := range candidates {
+		clean := filepath.Clean(p)
+		if st, err := os.Stat(clean); err == nil && !st.IsDir() && st.Size() > 0 {
+			return clean
+		}
+	}
+	return ""
+}
+
 func (m *Manager) ensureRuntime(ctx context.Context) error {
 	ortInitMu.Lock()
 	defer ortInitMu.Unlock()
@@ -119,14 +145,19 @@ func (m *Manager) ensureRuntime(ctx context.Context) error {
 		return err
 	}
 
-	rdir := m.runtimeDir()
-	libPath := filepath.Join(rdir, spec.primaryLib)
-	if st, err := os.Stat(libPath); err != nil || st.Size() == 0 {
-		if err := os.MkdirAll(rdir, 0o755); err != nil {
-			return fmt.Errorf("create runtime dir: %w", err)
-		}
-		if err := m.downloadAndExtractRuntime(ctx, spec, rdir); err != nil {
-			return err
+	// Prefer the bundled, first-party signed ONNX Runtime shipped inside the app package
+	// (strict macOS Hardened Runtime, zero hidden runtime download, 100% offline ready).
+	libPath := findBundledRuntime(spec)
+	if libPath == "" {
+		rdir := m.runtimeDir()
+		libPath = filepath.Join(rdir, spec.primaryLib)
+		if st, err := os.Stat(libPath); err != nil || st.Size() == 0 {
+			if err := os.MkdirAll(rdir, 0o755); err != nil {
+				return fmt.Errorf("create runtime dir: %w", err)
+			}
+			if err := m.downloadAndExtractRuntime(ctx, spec, rdir); err != nil {
+				return err
+			}
 		}
 	}
 
