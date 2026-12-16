@@ -88,6 +88,7 @@ function applyLocale(locale, syncBackend = false) {
     renderAssetDirs(currentAssetDirs);
     renderICCProfiles(currentICCProfiles);
   }
+  renderUpdateCard(latestUpdateStatus);
 
   if (syncBackend) {
     try {
@@ -297,7 +298,9 @@ async function loadStatus() {
     if (!res.ok) return;
     const data = await res.json();
     currentToken = data.token || '';
+    currentAgentVersion = data.agentVersion || currentAgentVersion;
     document.getElementById('agent-version').textContent = `v${data.agentVersion} · MIT`;
+    renderUpdateCard(latestUpdateStatus);
     document.getElementById('stat-endpoint').textContent = data.endpoint;
     document.getElementById('stat-fonts').textContent = String(data.fontCount);
     const statIccEl = document.getElementById('stat-icc');
@@ -1617,46 +1620,59 @@ function setupInfiniteScroll() {
 setupInfiniteScroll();
 
 // --- Auto-Update UI ---
+let currentAgentVersion = '';
 let latestUpdateStatus = null;
 let updateDismissedVersion = '';
 let updatePollTimer = null;
+let updateMessageOverride = '';
+let updateMessageIsError = false;
 
 function setUpdateFeedback(msg, isError = false) {
-  const el = document.getElementById('update-feedback');
-  if (!el) return;
-  const text = msg || '';
-  el.textContent = text;
-  el.hidden = !text;
-  el.classList.toggle('is-error', Boolean(isError));
+  updateMessageOverride = msg || '';
+  updateMessageIsError = Boolean(isError);
+  renderUpdateCard(latestUpdateStatus);
 }
 
-function renderUpdateBanner(st) {
-  const banner = document.getElementById('update-banner');
-  const titleEl = document.getElementById('update-banner-title');
-  const verEl = document.getElementById('update-banner-ver');
-  const progressEl = document.getElementById('update-progress-text');
+function renderUpdateCard(st) {
+  const card = document.getElementById('update-card');
+  const titleEl = document.getElementById('update-card-title');
+  const verEl = document.getElementById('update-card-ver');
+  const descEl = document.getElementById('update-card-desc');
+  const idleActions = document.getElementById('update-actions-idle');
+  const availActions = document.getElementById('update-actions-avail');
   const applyBtn = document.getElementById('apply-update-btn');
-  if (!banner || !titleEl || !verEl || !applyBtn) return;
+  const navDot = document.getElementById('overview-update-dot');
+  if (!card || !titleEl || !verEl || !descEl || !idleActions || !availActions || !applyBtn) return;
 
-  if (!st || !st.updateAvailable || st.latestVersion === updateDismissedVersion) {
-    banner.hidden = true;
+  const hasUpdate = Boolean(st && st.updateAvailable && st.latestVersion !== updateDismissedVersion);
+  const curVer = (st && st.currentVersion) || currentAgentVersion;
+
+  if (navDot) navDot.hidden = !hasUpdate;
+  card.classList.toggle('is-available', hasUpdate);
+  idleActions.hidden = hasUpdate;
+  availActions.hidden = !hasUpdate;
+
+  if (hasUpdate) {
+    titleEl.textContent = t('updateAvailableTitle');
+    verEl.textContent = `v${curVer} → v${st.latestVersion}`;
+    const busy = st.state === 'downloading' || st.state === 'verifying' || st.state === 'installing' || st.state === 'restarting';
+    applyBtn.disabled = busy;
+    descEl.classList.toggle('is-error', st.state === 'error' || updateMessageIsError);
+    descEl.classList.toggle('is-accent', busy);
+    if (st.state === 'downloading') descEl.textContent = t('updateDownloading');
+    else if (st.state === 'verifying') descEl.textContent = t('updateVerifying');
+    else if (st.state === 'installing' || st.state === 'restarting') descEl.textContent = t('updateInstalling');
+    else if (st.state === 'error') descEl.textContent = t('updateError', { err: st.error || '' });
+    else if (updateMessageOverride) descEl.textContent = updateMessageOverride;
+    else descEl.textContent = t('updateAvailableDesc');
     return;
   }
 
-  titleEl.textContent = t('updateAvailableTitle', { version: st.latestVersion });
-  verEl.textContent = `v${st.currentVersion} → v${st.latestVersion}`;
-  banner.hidden = false;
-
-  const busy = st.state === 'downloading' || st.state === 'verifying' || st.state === 'installing' || st.state === 'restarting';
-  applyBtn.disabled = busy;
-  if (progressEl) {
-    progressEl.classList.toggle('is-error', st.state === 'error');
-    if (st.state === 'downloading') progressEl.textContent = t('updateDownloading');
-    else if (st.state === 'verifying') progressEl.textContent = t('updateVerifying');
-    else if (st.state === 'installing' || st.state === 'restarting') progressEl.textContent = t('updateInstalling');
-    else if (st.state === 'error') progressEl.textContent = t('updateError', { err: st.error || '' });
-    else progressEl.textContent = '';
-  }
+  titleEl.textContent = t('versionLabel');
+  verEl.textContent = curVer ? `v${curVer}` : '';
+  descEl.classList.toggle('is-error', updateMessageIsError);
+  descEl.classList.toggle('is-accent', Boolean(updateMessageOverride) && !updateMessageIsError);
+  descEl.textContent = updateMessageOverride || t('updateAvailableDesc');
 }
 
 async function checkForUpdates(manual = false) {
@@ -1671,12 +1687,11 @@ async function checkForUpdates(manual = false) {
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
     latestUpdateStatus = data;
     if (manual) updateDismissedVersion = '';
-    renderUpdateBanner(data);
     if (manual) {
-      setUpdateFeedback(
-        data.updateAvailable ? '' : t('upToDate', { version: data.currentVersion || '' }),
-      );
+      updateMessageOverride = data.updateAvailable ? '' : t('upToDate', { version: data.currentVersion || currentAgentVersion });
+      updateMessageIsError = false;
     }
+    renderUpdateCard(data);
     if (data.state === 'downloading' || data.state === 'verifying' || data.state === 'installing' || data.state === 'restarting') {
       if (!updatePollTimer) {
         updatePollTimer = setInterval(() => void checkForUpdates(false), 1200);
@@ -1702,7 +1717,9 @@ async function applyUpdateNow() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
     latestUpdateStatus = data;
-    renderUpdateBanner(data);
+    updateMessageOverride = '';
+    updateMessageIsError = false;
+    renderUpdateCard(data);
     if (!updatePollTimer) {
       updatePollTimer = setInterval(() => void checkForUpdates(false), 1000);
     }
@@ -1718,7 +1735,9 @@ document.getElementById('dismiss-update-btn')?.addEventListener('click', () => {
   if (latestUpdateStatus?.latestVersion) {
     updateDismissedVersion = latestUpdateStatus.latestVersion;
   }
-  renderUpdateBanner(latestUpdateStatus);
+  updateMessageOverride = '';
+  updateMessageIsError = false;
+  renderUpdateCard(latestUpdateStatus);
 });
 
 setupLocalePicker();

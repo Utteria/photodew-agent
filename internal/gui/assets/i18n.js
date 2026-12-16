@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
-// PhotoDew Agent 36-locale UI dictionary (100% full coverage across all PhotoDew locales).
-
+// 100% 36-locale UI strings for PhotoDew Agent (kept in sync with PhotoDew Web).
 window.PHOTODEW_LOCALES = [
   {
     "code": "en",
@@ -286,13 +285,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "Check for Updates",
     "checkingUpdate": "Checking for updates…",
     "upToDate": "You are up to date (v{version}).",
-    "updateAvailableTitle": "PhotoDew Agent v{version} is available",
+    "updateAvailableTitle": "Update Available",
     "updateAvailableDesc": "Download, verify SHA-256 checksum, and restart automatically in one click.",
     "updateNowBtn": "Update & Restart",
     "updateDownloading": "Downloading update…",
     "updateVerifying": "Verifying SHA-256 signature…",
     "updateInstalling": "Installing & restarting…",
-    "updateError": "Update failed: {err}"
+    "updateError": "Update failed: {err}",
+    "versionLabel": "Version"
   },
   "zh-CN": {
     "navOverview": "概览",
@@ -395,13 +395,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "检查更新",
     "checkingUpdate": "正在检查更新…",
     "upToDate": "已是最新版本 (v{version})。",
-    "updateAvailableTitle": "PhotoDew Agent v{version} 现已可用",
+    "updateAvailableTitle": "发现新版本",
     "updateAvailableDesc": "一键自动下载、校验 SHA-256 校验和并重启。",
     "updateNowBtn": "更新并重启",
     "updateDownloading": "正在下载更新…",
     "updateVerifying": "正在校验 SHA-256 签名…",
     "updateInstalling": "正在安装并重启…",
-    "updateError": "更新失败：{err}"
+    "updateError": "更新失败：{err}",
+    "versionLabel": "版本"
   },
   "zh-TW": {
     "navOverview": "總覽",
@@ -504,13 +505,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "檢查更新",
     "checkingUpdate": "正在檢查更新…",
     "upToDate": "目前已是最新版本 (v{version})。",
-    "updateAvailableTitle": "PhotoDew Agent v{version} 現已推出",
+    "updateAvailableTitle": "發現新版本",
     "updateAvailableDesc": "一鍵自動下載、驗證 SHA-256 校驗碼並重新啟動。",
     "updateNowBtn": "更新並重新啟動",
     "updateDownloading": "正在下載更新…",
     "updateVerifying": "正在驗證 SHA-256 簽章…",
     "updateInstalling": "正在安裝並重新啟動…",
-    "updateError": "更新失敗：{err}"
+    "updateError": "更新失敗：{err}",
+    "versionLabel": "版本"
   },
   "ja": {
     "navOverview": "概要",
@@ -613,13 +615,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "アップデートを確認",
     "checkingUpdate": "アップデートを確認しています…",
     "upToDate": "最新バージョンです (v{version})。",
-    "updateAvailableTitle": "PhotoDew Agent v{version} が利用可能です",
+    "updateAvailableTitle": "アップデートがあります",
     "updateAvailableDesc": "ワンクリックでダウンロード、SHA-256 チェックサムの検証、自動再起動を行います。",
     "updateNowBtn": "アップデートして再起動",
     "updateDownloading": "アップデートをダウンロード中…",
     "updateVerifying": "SHA-256 署名を検証中…",
     "updateInstalling": "インストールして再起動中…",
-    "updateError": "アップデートに失敗しました: {err}"
+    "updateError": "アップデートに失敗しました: {err}",
+    "versionLabel": "バージョン"
   },
   "ko": {
     "navOverview": "개요",
@@ -722,13 +725,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "업데이트 확인",
     "checkingUpdate": "업데이트 확인 중…",
     "upToDate": "최신 버전입니다 (v{version}).",
-    "updateAvailableTitle": "PhotoDew Agent v{version} 사용 가능",
+    "updateAvailableTitle": "새 버전 사용 가능",
     "updateAvailableDesc": "한 번의 클릭으로 다운로드, SHA-256 체크섬 검증 및 자동 재시작을 진행합니다.",
     "updateNowBtn": "업데이트 및 재시작",
     "updateDownloading": "업데이트 다운로드 중…",
     "updateVerifying": "SHA-256 서명 검증 중…",
     "updateInstalling": "설치 및 재시작 중…",
-    "updateError": "업데이트 실패: {err}"
+    "updateError": "업데이트 실패: {err}",
+    "versionLabel": "버전"
   },
   "es": {
     "navOverview": "Resumen",
@@ -831,13 +835,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "Buscar actualizaciones",
     "checkingUpdate": "Buscando actualizaciones…",
     "upToDate": "Tienes la última versión (v{version}).",
-    "updateAvailableTitle": "PhotoDew Agent v{version} está disponible",
+    "updateAvailableTitle": "Actualización disponible",
     "updateAvailableDesc": "Descarga, verifica la suma de comprobación SHA-256 y reinicia automáticamente en un clic.",
     "updateNowBtn": "Actualizar y reiniciar",
     "updateDownloading": "Descargando actualización…",
     "updateVerifying": "Verificando firma SHA-256…",
     "updateInstalling": "Instalando y reiniciando…",
-    "updateError": "Error al actualizar: {err}"
+    "updateError": "Error al actualizar: {err}",
+    "versionLabel": "Versión"
   },
   "fr": {
     "navOverview": "Aperçu",
@@ -940,13 +945,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "Rechercher les mises à jour",
     "checkingUpdate": "Recherche de mises à jour…",
     "upToDate": "Vous utilisez la dernière version (v{version}).",
-    "updateAvailableTitle": "PhotoDew Agent v{version} est disponible",
+    "updateAvailableTitle": "Mise à jour disponible",
     "updateAvailableDesc": "Téléchargez, vérifiez la somme de contrôle SHA-256 et redémarrez automatiquement en un clic.",
     "updateNowBtn": "Mettre à jour et redémarrer",
     "updateDownloading": "Téléchargement de la mise à jour…",
     "updateVerifying": "Vérification de la signature SHA-256…",
     "updateInstalling": "Installation et redémarrage…",
-    "updateError": "Échec de la mise à jour : {err}"
+    "updateError": "Échec de la mise à jour : {err}",
+    "versionLabel": "Version"
   },
   "de": {
     "navOverview": "Übersicht",
@@ -1049,13 +1055,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "Nach Updates suchen",
     "checkingUpdate": "Suche nach Updates…",
     "upToDate": "Sie sind auf dem neuesten Stand (v{version}).",
-    "updateAvailableTitle": "PhotoDew Agent v{version} ist verfügbar",
+    "updateAvailableTitle": "Update verfügbar",
     "updateAvailableDesc": "Mit einem Klick herunterladen, SHA-256-Prüfsumme verifizieren und automatisch neu starten.",
     "updateNowBtn": "Aktualisieren & neu starten",
     "updateDownloading": "Update wird heruntergeladen…",
     "updateVerifying": "SHA-256-Signatur wird überprüft…",
     "updateInstalling": "Wird installiert & neu gestartet…",
-    "updateError": "Update fehlgeschlagen: {err}"
+    "updateError": "Update fehlgeschlagen: {err}",
+    "versionLabel": "Version"
   },
   "pt-BR": {
     "navOverview": "Visão geral",
@@ -1158,13 +1165,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "Verificar atualizações",
     "checkingUpdate": "Verificando atualizações…",
     "upToDate": "Você já está na versão mais recente (v{version}).",
-    "updateAvailableTitle": "PhotoDew Agent v{version} está disponível",
+    "updateAvailableTitle": "Atualização disponível",
     "updateAvailableDesc": "Baixe, verifique a soma de verificação SHA-256 e reinicie automaticamente com um clique.",
     "updateNowBtn": "Atualizar e reiniciar",
     "updateDownloading": "Baixando atualização…",
     "updateVerifying": "Verificando assinatura SHA-256…",
     "updateInstalling": "Instalando e reiniciando…",
-    "updateError": "Falha na atualização: {err}"
+    "updateError": "Falha na atualização: {err}",
+    "versionLabel": "Versão"
   },
   "ru": {
     "navOverview": "Обзор",
@@ -1267,13 +1275,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "Проверить обновления",
     "checkingUpdate": "Проверка обновлений…",
     "upToDate": "Установлена последняя версия (v{version}).",
-    "updateAvailableTitle": "Доступен PhotoDew Agent v{version}",
+    "updateAvailableTitle": "Доступно обновление",
     "updateAvailableDesc": "Скачайте, проверьте контрольную сумму SHA-256 и автоматически перезапустите в один клик.",
     "updateNowBtn": "Обновить и перезапустить",
     "updateDownloading": "Загрузка обновления…",
     "updateVerifying": "Проверка подписи SHA-256…",
     "updateInstalling": "Установка и перезапуск…",
-    "updateError": "Ошибка обновления: {err}"
+    "updateError": "Ошибка обновления: {err}",
+    "versionLabel": "Версия"
   },
   "it": {
     "navOverview": "Panoramica",
@@ -1376,13 +1385,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "Controlla aggiornamenti",
     "checkingUpdate": "Controllo aggiornamenti in corso…",
     "upToDate": "Hai già la versione più recente (v{version}).",
-    "updateAvailableTitle": "PhotoDew Agent v{version} è disponibile",
+    "updateAvailableTitle": "Aggiornamento disponibile",
     "updateAvailableDesc": "Scarica, verifica il checksum SHA-256 e riavvia automaticamente con un clic.",
     "updateNowBtn": "Aggiorna e riavvia",
     "updateDownloading": "Download dell'aggiornamento…",
     "updateVerifying": "Verifica della firma SHA-256…",
     "updateInstalling": "Installazione e riavvio…",
-    "updateError": "Aggiornamento non riuscito: {err}"
+    "updateError": "Aggiornamento non riuscito: {err}",
+    "versionLabel": "Versione"
   },
   "vi": {
     "navOverview": "Tổng quan",
@@ -1485,13 +1495,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "Kiểm tra cập nhật",
     "checkingUpdate": "Đang kiểm tra cập nhật…",
     "upToDate": "Bạn đang dùng phiên bản mới nhất (v{version}).",
-    "updateAvailableTitle": "Đã có PhotoDew Agent v{version}",
+    "updateAvailableTitle": "Có bản cập nhật mới",
     "updateAvailableDesc": "Tải xuống, xác minh mã kiểm tra SHA-256 và tự động khởi động lại chỉ với một cú nhấp.",
     "updateNowBtn": "Cập nhật & Khởi động lại",
     "updateDownloading": "Đang tải bản cập nhật…",
     "updateVerifying": "Đang xác minh chữ ký SHA-256…",
     "updateInstalling": "Đang cài đặt & khởi động lại…",
-    "updateError": "Cập nhật thất bại: {err}"
+    "updateError": "Cập nhật thất bại: {err}",
+    "versionLabel": "Phiên bản"
   },
   "th": {
     "navOverview": "ภาพรวม",
@@ -1594,13 +1605,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "ตรวจสอบการอัปเดต",
     "checkingUpdate": "กำลังตรวจสอบการอัปเดต…",
     "upToDate": "คุณใช้เวอร์ชันล่าสุดแล้ว (v{version})",
-    "updateAvailableTitle": "PhotoDew Agent v{version} พร้อมให้ใช้งานแล้ว",
+    "updateAvailableTitle": "มีอัปเดตใหม่",
     "updateAvailableDesc": "ดาวน์โหลด ตรวจสอบค่าเช็กซัม SHA-256 และรีสตาร์ทอัตโนมัติได้ในคลิกเดียว",
     "updateNowBtn": "อัปเดตและรีสตาร์ท",
     "updateDownloading": "กำลังดาวน์โหลดการอัปเดต…",
     "updateVerifying": "กำลังตรวจสอบลายเซ็น SHA-256…",
     "updateInstalling": "กำลังติดตั้งและรีสตาร์ท…",
-    "updateError": "อัปเดตไม่สำเร็จ: {err}"
+    "updateError": "อัปเดตไม่สำเร็จ: {err}",
+    "versionLabel": "เวอร์ชัน"
   },
   "ar": {
     "navOverview": "نظرة عامة",
@@ -1703,13 +1715,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "التحقق من التحديثات",
     "checkingUpdate": "جارٍ التحقق من التحديثات…",
     "upToDate": "لديك أحدث إصدار (v{version}).",
-    "updateAvailableTitle": "يتوفر PhotoDew Agent v{version}",
+    "updateAvailableTitle": "يتوفر تحديث جديد",
     "updateAvailableDesc": "قم بالتنزيل والتحقق من قيمة SHA-256 وإعادة التشغيل تلقائيًا بنقرة واحدة.",
     "updateNowBtn": "التحديث وإعادة التشغيل",
     "updateDownloading": "جارٍ تنزيل التحديث…",
     "updateVerifying": "جارٍ التحقق من توقيع SHA-256…",
     "updateInstalling": "جارٍ التثبيت وإعادة التشغيل…",
-    "updateError": "فشل التحديث: {err}"
+    "updateError": "فشل التحديث: {err}",
+    "versionLabel": "الإصدار"
   },
   "id": {
     "navOverview": "Ringkasan",
@@ -1812,13 +1825,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "Periksa Pembaruan",
     "checkingUpdate": "Memeriksa pembaruan…",
     "upToDate": "Anda sudah menggunakan versi terbaru (v{version}).",
-    "updateAvailableTitle": "PhotoDew Agent v{version} tersedia",
+    "updateAvailableTitle": "Pembaruan tersedia",
     "updateAvailableDesc": "Unduh, verifikasi checksum SHA-256, dan mulai ulang otomatis dalam satu klik.",
     "updateNowBtn": "Perbarui & Mulai Ulang",
     "updateDownloading": "Mengunduh pembaruan…",
     "updateVerifying": "Memverifikasi tanda tangan SHA-256…",
     "updateInstalling": "Memasang & memulai ulang…",
-    "updateError": "Pembaruan gagal: {err}"
+    "updateError": "Pembaruan gagal: {err}",
+    "versionLabel": "Versi"
   },
   "tr": {
     "navOverview": "Genel Bakış",
@@ -1921,13 +1935,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "Güncellemeleri Denetle",
     "checkingUpdate": "Güncellemeler denetleniyor…",
     "upToDate": "Güncelsiniz (v{version}).",
-    "updateAvailableTitle": "PhotoDew Agent v{version} kullanılabilir",
+    "updateAvailableTitle": "Güncelleme mevcut",
     "updateAvailableDesc": "Tek tıkla indirin, SHA-256 sağlama toplamını doğrulayın ve otomatik olarak yeniden başlatın.",
     "updateNowBtn": "Güncelle ve Yeniden Başlat",
     "updateDownloading": "Güncelleme indiriliyor…",
     "updateVerifying": "SHA-256 imzası doğrulanıyor…",
     "updateInstalling": "Yükleniyor ve yeniden başlatılıyor…",
-    "updateError": "Güncelleme başarısız oldu: {err}"
+    "updateError": "Güncelleme başarısız oldu: {err}",
+    "versionLabel": "Sürüm"
   },
   "pl": {
     "navOverview": "Przegląd",
@@ -2030,13 +2045,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "Sprawdź aktualizacje",
     "checkingUpdate": "Sprawdzanie aktualizacji…",
     "upToDate": "Masz najnowszą wersję (v{version}).",
-    "updateAvailableTitle": "Dostępna jest wersja PhotoDew Agent v{version}",
+    "updateAvailableTitle": "Dostępna aktualizacja",
     "updateAvailableDesc": "Pobierz, zweryfikuj sumę kontrolną SHA-256 i uruchom ponownie automatycznie jednym kliknięciem.",
     "updateNowBtn": "Zaktualizuj i uruchom ponownie",
     "updateDownloading": "Pobieranie aktualizacji…",
     "updateVerifying": "Weryfikowanie podpisu SHA-256…",
     "updateInstalling": "Instalowanie i ponowne uruchamianie…",
-    "updateError": "Aktualizacja nie powiodła się: {err}"
+    "updateError": "Aktualizacja nie powiodła się: {err}",
+    "versionLabel": "Wersja"
   },
   "nl": {
     "navOverview": "Overzicht",
@@ -2139,13 +2155,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "Controleren op updates",
     "checkingUpdate": "Controleren op updates…",
     "upToDate": "Je bent up-to-date (v{version}).",
-    "updateAvailableTitle": "PhotoDew Agent v{version} is beschikbaar",
+    "updateAvailableTitle": "Update beschikbaar",
     "updateAvailableDesc": "Download, verifieer de SHA-256-controlesom en herstart automatisch met één klik.",
     "updateNowBtn": "Bijwerken en herstarten",
     "updateDownloading": "Update downloaden…",
     "updateVerifying": "SHA-256-handtekening verifiëren…",
     "updateInstalling": "Installeren en herstarten…",
-    "updateError": "Update mislukt: {err}"
+    "updateError": "Update mislukt: {err}",
+    "versionLabel": "Versie"
   },
   "uk": {
     "navOverview": "Огляд",
@@ -2248,13 +2265,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "Перевірити оновлення",
     "checkingUpdate": "Перевірка оновлень…",
     "upToDate": "У вас остання версія (v{version}).",
-    "updateAvailableTitle": "Доступний PhotoDew Agent v{version}",
+    "updateAvailableTitle": "Доступне оновлення",
     "updateAvailableDesc": "Завантажте, перевірте контрольну суму SHA-256 і автоматично перезапустіть в один клік.",
     "updateNowBtn": "Оновити й перезапустити",
     "updateDownloading": "Завантаження оновлення…",
     "updateVerifying": "Перевірка підпису SHA-256…",
     "updateInstalling": "Встановлення й перезапуск…",
-    "updateError": "Помилка оновлення: {err}"
+    "updateError": "Помилка оновлення: {err}",
+    "versionLabel": "Версія"
   },
   "cs": {
     "navOverview": "Přehled",
@@ -2357,13 +2375,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "Zkontrolovat aktualizace",
     "checkingUpdate": "Kontrolují se aktualizace…",
     "upToDate": "Máte nejnovější verzi (v{version}).",
-    "updateAvailableTitle": "Je k dispozici PhotoDew Agent v{version}",
+    "updateAvailableTitle": "Je dostupná aktualizace",
     "updateAvailableDesc": "Stáhněte, ověřte kontrolní součet SHA-256 a automaticky restartujte jedním kliknutím.",
     "updateNowBtn": "Aktualizovat a restartovat",
     "updateDownloading": "Stahování aktualizace…",
     "updateVerifying": "Ověřování podpisu SHA-256…",
     "updateInstalling": "Instalace a restartování…",
-    "updateError": "Aktualizace se nezdařila: {err}"
+    "updateError": "Aktualizace se nezdařila: {err}",
+    "versionLabel": "Verze"
   },
   "sv": {
     "navOverview": "Översikt",
@@ -2466,13 +2485,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "Sök efter uppdateringar",
     "checkingUpdate": "Söker efter uppdateringar…",
     "upToDate": "Du har den senaste versionen (v{version}).",
-    "updateAvailableTitle": "PhotoDew Agent v{version} är tillgänglig",
+    "updateAvailableTitle": "Uppdatering tillgänglig",
     "updateAvailableDesc": "Ladda ned, verifiera SHA-256-kontrollsumman och starta om automatiskt med ett klick.",
     "updateNowBtn": "Uppdatera och starta om",
     "updateDownloading": "Laddar ned uppdatering…",
     "updateVerifying": "Verifierar SHA-256-signatur…",
     "updateInstalling": "Installerar och startar om…",
-    "updateError": "Uppdateringen misslyckades: {err}"
+    "updateError": "Uppdateringen misslyckades: {err}",
+    "versionLabel": "Version"
   },
   "ro": {
     "navOverview": "Prezentare generală",
@@ -2575,13 +2595,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "Verifică actualizările",
     "checkingUpdate": "Se verifică actualizările…",
     "upToDate": "Aveți cea mai recentă versiune (v{version}).",
-    "updateAvailableTitle": "PhotoDew Agent v{version} este disponibil",
+    "updateAvailableTitle": "Actualizare disponibilă",
     "updateAvailableDesc": "Descărcați, verificați suma de control SHA-256 și reporniți automat cu un singur clic.",
     "updateNowBtn": "Actualizează și repornește",
     "updateDownloading": "Se descarcă actualizarea…",
     "updateVerifying": "Se verifică semnătura SHA-256…",
     "updateInstalling": "Se instalează și se repornește…",
-    "updateError": "Actualizarea a eșuat: {err}"
+    "updateError": "Actualizarea a eșuat: {err}",
+    "versionLabel": "Versiune"
   },
   "hu": {
     "navOverview": "Áttekintés",
@@ -2684,13 +2705,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "Frissítések keresése",
     "checkingUpdate": "Frissítések keresése…",
     "upToDate": "A legfrissebb verziót használja (v{version}).",
-    "updateAvailableTitle": "Elérhető a PhotoDew Agent v{version}",
+    "updateAvailableTitle": "Frissítés érhető el",
     "updateAvailableDesc": "Töltse le, ellenőrizze a SHA-256 ellenőrzőösszeget, és indítsa újra automatikusan egy kattintással.",
     "updateNowBtn": "Frissítés és újraindítás",
     "updateDownloading": "Frissítés letöltése…",
     "updateVerifying": "SHA-256 aláírás ellenőrzése…",
     "updateInstalling": "Telepítés és újraindítás…",
-    "updateError": "A frissítés sikertelen: {err}"
+    "updateError": "A frissítés sikertelen: {err}",
+    "versionLabel": "Verzió"
   },
   "el": {
     "navOverview": "Επισκόπηση",
@@ -2793,13 +2815,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "Έλεγχος για ενημερώσεις",
     "checkingUpdate": "Έλεγχος για ενημερώσεις…",
     "upToDate": "Διαθέτετε την πιο πρόσφατη έκδοση (v{version}).",
-    "updateAvailableTitle": "Το PhotoDew Agent v{version} είναι διαθέσιμο",
+    "updateAvailableTitle": "Διαθέσιμη ενημέρωση",
     "updateAvailableDesc": "Κατεβάστε, επαληθεύστε το άθροισμα ελέγχου SHA-256 και επανεκκινήστε αυτόματα με ένα κλικ.",
     "updateNowBtn": "Ενημέρωση και επανεκκίνηση",
     "updateDownloading": "Λήψη ενημέρωσης…",
     "updateVerifying": "Επαλήθευση υπογραφής SHA-256…",
     "updateInstalling": "Εγκατάσταση και επανεκκίνηση…",
-    "updateError": "Η ενημέρωση απέτυχε: {err}"
+    "updateError": "Η ενημέρωση απέτυχε: {err}",
+    "versionLabel": "Έκδοση"
   },
   "he": {
     "navOverview": "סקירה כללית",
@@ -2902,13 +2925,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "בדוק עדכונים",
     "checkingUpdate": "בודק עדכונים…",
     "upToDate": "הגרסה שלך עדכנית (v{version}).",
-    "updateAvailableTitle": "PhotoDew Agent v{version} זמין להורדה",
+    "updateAvailableTitle": "עדכון זמין",
     "updateAvailableDesc": "הורדה, אימות סיכום ביקורת SHA-256 והפעלה מחדש אוטומטית בלחיצה אחת.",
     "updateNowBtn": "עדכן והפעל מחדש",
     "updateDownloading": "מוריד עדכון…",
     "updateVerifying": "מאמת חתימת SHA-256…",
     "updateInstalling": "מתקין ומפעיל מחדש…",
-    "updateError": "העדכון נכשל: {err}"
+    "updateError": "העדכון נכשל: {err}",
+    "versionLabel": "גרסה"
   },
   "fa": {
     "navOverview": "نمای کلی",
@@ -3011,13 +3035,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "بررسی به‌روزرسانی‌ها",
     "checkingUpdate": "در حال بررسی به‌روزرسانی‌ها…",
     "upToDate": "نسخه شما به‌روز است (v{version}).",
-    "updateAvailableTitle": "نسخه PhotoDew Agent v{version} در دسترس است",
+    "updateAvailableTitle": "به‌روزرسانی در دسترس است",
     "updateAvailableDesc": "دانلود، بررسی جمع کنترلی SHA-256 و راه‌اندازی مجدد خودکار با یک کلیک.",
     "updateNowBtn": "به‌روزرسانی و راه‌اندازی مجدد",
     "updateDownloading": "در حال دانلود به‌روزرسانی…",
     "updateVerifying": "در حال بررسی امضای SHA-256…",
     "updateInstalling": "در حال نصب و راه‌اندازی مجدد…",
-    "updateError": "به‌روزرسانی ناموفق بود: {err}"
+    "updateError": "به‌روزرسانی ناموفق بود: {err}",
+    "versionLabel": "نسخه"
   },
   "hi": {
     "navOverview": "अवलोकन",
@@ -3120,13 +3145,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "अपडेट जांचें",
     "checkingUpdate": "अपडेट की जांच हो रही है…",
     "upToDate": "आप नवीनतम संस्करण पर हैं (v{version}).",
-    "updateAvailableTitle": "PhotoDew Agent v{version} उपलब्ध है",
+    "updateAvailableTitle": "नया अपडेट उपलब्ध है",
     "updateAvailableDesc": "एक क्लिक में डाउनलोड करें, SHA-256 चेकसम सत्यापित करें और स्वचालित रूप से पुनरारंभ करें।",
     "updateNowBtn": "अपडेट करें और पुनरारंभ करें",
     "updateDownloading": "अपडेट डाउनलोड हो रहा है…",
     "updateVerifying": "SHA-256 हस्ताक्षर सत्यापित हो रहा है…",
     "updateInstalling": "इंस्टॉल और पुनरारंभ हो रहा है…",
-    "updateError": "अपडेट विफल रहा: {err}"
+    "updateError": "अपडेट विफल रहा: {err}",
+    "versionLabel": "संस्करण"
   },
   "bn": {
     "navOverview": "সংক্ষিপ্তসার",
@@ -3229,13 +3255,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "আপডেট পরীক্ষা করুন",
     "checkingUpdate": "আপডেট পরীক্ষা করা হচ্ছে…",
     "upToDate": "আপনি সর্বশেষ সংস্করণে আছেন (v{version})।",
-    "updateAvailableTitle": "PhotoDew Agent v{version} উপলব্ধ",
+    "updateAvailableTitle": "নতুন আপডেট উপলব্ধ",
     "updateAvailableDesc": "এক ক্লিকে ডাউনলোড করুন, SHA-256 চেকসাম যাচাই করুন এবং স্বয়ংক্রিয়ভাবে পুনরায় চালু করুন।",
     "updateNowBtn": "আপডেট ও রিস্টার্ট করুন",
     "updateDownloading": "আপডেট ডাউনলোড হচ্ছে…",
     "updateVerifying": "SHA-256 স্বাক্ষর যাচাই করা হচ্ছে…",
     "updateInstalling": "ইনস্টল ও রিস্টার্ট হচ্ছে…",
-    "updateError": "আপডেট ব্যর্থ হয়েছে: {err}"
+    "updateError": "আপডেট ব্যর্থ হয়েছে: {err}",
+    "versionLabel": "সংস্করণ"
   },
   "ms": {
     "navOverview": "Gambaran Keseluruhan",
@@ -3338,13 +3365,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "Semak Kemas Kini",
     "checkingUpdate": "Menyemak kemas kini…",
     "upToDate": "Anda menggunakan versi terkini (v{version}).",
-    "updateAvailableTitle": "PhotoDew Agent v{version} tersedia",
+    "updateAvailableTitle": "Kemas kini tersedia",
     "updateAvailableDesc": "Muat turun, sahkan hasil tambah semak SHA-256 dan mula semula secara automatik dengan satu klik.",
     "updateNowBtn": "Kemas Kini & Mula Semula",
     "updateDownloading": "Memuat turun kemas kini…",
     "updateVerifying": "Mengesahkan tandatangan SHA-256…",
     "updateInstalling": "Memasang & memulakan semula…",
-    "updateError": "Kemas kini gagal: {err}"
+    "updateError": "Kemas kini gagal: {err}",
+    "versionLabel": "Versi"
   },
   "da": {
     "navOverview": "Oversigt",
@@ -3447,13 +3475,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "Søg efter opdateringer",
     "checkingUpdate": "Søger efter opdateringer…",
     "upToDate": "Du er opdateret (v{version}).",
-    "updateAvailableTitle": "PhotoDew Agent v{version} er tilgængelig",
+    "updateAvailableTitle": "Opdatering tilgængelig",
     "updateAvailableDesc": "Download, bekræft SHA-256-kontrolsum, og genstart automatisk med ét klik.",
     "updateNowBtn": "Opdater og genstart",
     "updateDownloading": "Downloader opdatering…",
     "updateVerifying": "Bekræfter SHA-256-signatur…",
     "updateInstalling": "Installerer og genstarter…",
-    "updateError": "Opdatering mislykkedes: {err}"
+    "updateError": "Opdatering mislykkedes: {err}",
+    "versionLabel": "Version"
   },
   "fi": {
     "navOverview": "Yleiskatsaus",
@@ -3556,13 +3585,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "Tarkista päivitykset",
     "checkingUpdate": "Tarkistetaan päivityksiä…",
     "upToDate": "Käytät uusinta versiota (v{version}).",
-    "updateAvailableTitle": "PhotoDew Agent v{version} on saatavilla",
+    "updateAvailableTitle": "Päivitys saatavilla",
     "updateAvailableDesc": "Lataa, vahvista SHA-256-tarkistussumma ja käynnistä uudelleen automaattisesti yhdellä napsautuksella.",
     "updateNowBtn": "Päivitä ja käynnistä uudelleen",
     "updateDownloading": "Ladataan päivitystä…",
     "updateVerifying": "Vahvistetaan SHA-256-allekirjoitusta…",
     "updateInstalling": "Asennetaan ja käynnistetään uudelleen…",
-    "updateError": "Päivitys epäonnistui: {err}"
+    "updateError": "Päivitys epäonnistui: {err}",
+    "versionLabel": "Versio"
   },
   "nb": {
     "navOverview": "Oversikt",
@@ -3665,13 +3695,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "Se etter oppdateringer",
     "checkingUpdate": "Ser etter oppdateringer…",
     "upToDate": "Du har nyeste versjon (v{version}).",
-    "updateAvailableTitle": "PhotoDew Agent v{version} er tilgjengelig",
+    "updateAvailableTitle": "Oppdatering tilgjengelig",
     "updateAvailableDesc": "Last ned, bekreft SHA-256-sjekksum og start på nytt automatisk med ett klikk.",
     "updateNowBtn": "Oppdater og start på nytt",
     "updateDownloading": "Laster ned oppdatering…",
     "updateVerifying": "Bekrefter SHA-256-signatur…",
     "updateInstalling": "Installerer og starter på nytt…",
-    "updateError": "Oppdatering mislyktes: {err}"
+    "updateError": "Oppdatering mislyktes: {err}",
+    "versionLabel": "Versjon"
   },
   "sk": {
     "navOverview": "Prehľad",
@@ -3774,13 +3805,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "Skontrolovať aktualizácie",
     "checkingUpdate": "Kontrolujú sa aktualizácie…",
     "upToDate": "Máte najnovšiu verziu (v{version}).",
-    "updateAvailableTitle": "Je dostupný PhotoDew Agent v{version}",
+    "updateAvailableTitle": "Je dostupná aktualizácia",
     "updateAvailableDesc": "Stiahnite, overte kontrolný súčet SHA-256 a automaticky reštartujte jedným kliknutím.",
     "updateNowBtn": "Aktualizovať a reštartovať",
     "updateDownloading": "Sťahuje sa aktualizácia…",
     "updateVerifying": "Overuje sa podpis SHA-256…",
     "updateInstalling": "Inštaluje sa a reštartuje…",
-    "updateError": "Aktualizácia zlyhala: {err}"
+    "updateError": "Aktualizácia zlyhala: {err}",
+    "versionLabel": "Verzia"
   },
   "bg": {
     "navOverview": "Преглед",
@@ -3883,13 +3915,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "Проверка за актуализации",
     "checkingUpdate": "Проверка за актуализации…",
     "upToDate": "Използвате най-новата версия (v{version}).",
-    "updateAvailableTitle": "Наличен е PhotoDew Agent v{version}",
+    "updateAvailableTitle": "Налична е актуализация",
     "updateAvailableDesc": "Изтеглете, проверете контролната сума SHA-256 и рестартирайте автоматично с едно щракване.",
     "updateNowBtn": "Актуализиране и рестартиране",
     "updateDownloading": "Изтегляне на актуализацията…",
     "updateVerifying": "Проверка на подписа SHA-256…",
     "updateInstalling": "Инсталиране и рестартиране…",
-    "updateError": "Актуализацията не бе успешна: {err}"
+    "updateError": "Актуализацията не бе успешна: {err}",
+    "versionLabel": "Версия"
   },
   "hr": {
     "navOverview": "Pregled",
@@ -3992,13 +4025,14 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "Provjeri ažuriranja",
     "checkingUpdate": "Provjera ažuriranja…",
     "upToDate": "Imate najnoviju verziju (v{version}).",
-    "updateAvailableTitle": "Dostupan je PhotoDew Agent v{version}",
+    "updateAvailableTitle": "Dostupno je ažuriranje",
     "updateAvailableDesc": "Preuzmite, provjerite SHA-256 kontrolni zbroj i automatski ponovno pokrenite jednim klikom.",
     "updateNowBtn": "Ažuriraj i ponovno pokreni",
     "updateDownloading": "Preuzimanje ažuriranja…",
     "updateVerifying": "Provjera SHA-256 potpisa…",
     "updateInstalling": "Instaliranje i ponovno pokretanje…",
-    "updateError": "Ažuriranje nije uspjelo: {err}"
+    "updateError": "Ažuriranje nije uspjelo: {err}",
+    "versionLabel": "Verzija"
   },
   "ca": {
     "navOverview": "Resum",
@@ -4101,12 +4135,13 @@ window.PHOTODEW_MESSAGES = {
     "checkUpdateBtn": "Comprova si hi ha actualitzacions",
     "checkingUpdate": "Comprovant actualitzacions…",
     "upToDate": "Tens la darrera versió (v{version}).",
-    "updateAvailableTitle": "PhotoDew Agent v{version} està disponible",
+    "updateAvailableTitle": "Actualització disponible",
     "updateAvailableDesc": "Baixa, verifica la suma de comprovació SHA-256 i reinicia automàticament en un clic.",
     "updateNowBtn": "Actualitza i reinicia",
     "updateDownloading": "Baixant l'actualització…",
     "updateVerifying": "Verificant la signatura SHA-256…",
     "updateInstalling": "Instal·lant i reiniciant…",
-    "updateError": "Ha fallat l'actualització: {err}"
+    "updateError": "Ha fallat l'actualització: {err}",
+    "versionLabel": "Versió"
   }
 };

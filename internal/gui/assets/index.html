@@ -18,17 +18,16 @@
           </div>
         </div>
         <nav class="pd-nav" role="tablist">
-          <button type="button" class="pd-nav__item is-active" data-tab="overview" data-i18n="navOverview">Overview</button>
+          <button type="button" class="pd-nav__item is-active" data-tab="overview">
+            <span data-i18n="navOverview">Overview</span>
+            <span class="pd-nav__dot" id="overview-update-dot" hidden></span>
+          </button>
           <button type="button" class="pd-nav__item" data-tab="fonts" data-i18n="navFonts">Local Fonts</button>
           <button type="button" class="pd-nav__item" data-tab="catalog" data-i18n="navCatalog">Free Fonts</button>
           <button type="button" class="pd-nav__item" data-tab="studio" data-i18n="navStudio">Color &amp; Studio</button>
           <button type="button" class="pd-nav__item" data-tab="security" data-i18n="navAudit">Audit Log</button>
         </nav>
         <div class="pd-sidebar__foot">
-          <div class="pd-sidebar-update">
-            <button type="button" class="pd-btn pd-btn--sm pd-btn--block" id="check-update-btn" data-i18n="checkUpdateBtn">Check for Updates</button>
-            <div class="pd-dir-feedback pd-sidebar-update__feedback" id="update-feedback" aria-live="polite" hidden></div>
-          </div>
           <select class="pd-select" id="locale-select" aria-label="Language"></select>
           <div class="pd-status-pill">
             <span class="pd-status-pill__dot"></span>
@@ -41,21 +40,6 @@
       </aside>
 
       <main class="pd-main">
-        <div class="pd-card pd-update-card" id="update-banner" hidden>
-          <div class="pd-card__head">
-            <strong id="update-banner-title"></strong>
-            <span class="pd-badge" id="update-banner-ver"></span>
-          </div>
-          <p class="pd-muted" id="update-banner-desc" data-i18n="updateAvailableDesc">
-            Download, verify SHA-256 checksum, and restart automatically in one click.
-          </p>
-          <div class="pd-update-actions">
-            <button type="button" class="pd-btn pd-btn--primary pd-btn--sm" id="apply-update-btn" data-i18n="updateNowBtn">Update &amp; Restart</button>
-            <button type="button" class="pd-btn pd-btn--ghost pd-btn--sm" id="dismiss-update-btn" data-i18n="dismissBtn">Dismiss</button>
-            <span class="pd-dir-feedback" id="update-progress-text" aria-live="polite"></span>
-          </div>
-        </div>
-
         <section class="pd-panel is-active" id="tab-overview">
           <header class="pd-head">
             <h1 data-i18n="overviewTitle">Local Resource Bridge Running</h1>
@@ -92,6 +76,27 @@
             <div class="pd-token-row">
               <code class="pd-token-code" id="pairing-token">loading…</code>
               <button type="button" class="pd-btn pd-btn--primary" id="copy-token-btn" data-i18n="copyToken">Copy Token</button>
+            </div>
+          </div>
+
+          <div class="pd-card pd-update-card" id="update-card">
+            <div class="pd-update-card__row">
+              <div class="pd-update-card__info">
+                <div class="pd-update-card__title-row">
+                  <strong id="update-card-title" data-i18n="versionLabel">Version</strong>
+                  <span class="pd-badge" id="update-card-ver"></span>
+                </div>
+                <p class="pd-muted" id="update-card-desc" data-i18n="updateAvailableDesc">
+                  Download, verify SHA-256 checksum, and restart automatically in one click.
+                </p>
+              </div>
+              <div class="pd-update-actions" id="update-actions-idle">
+                <button type="button" class="pd-btn pd-btn--sm" id="check-update-btn" data-i18n="checkUpdateBtn">Check for Updates</button>
+              </div>
+              <div class="pd-update-actions" id="update-actions-avail" hidden>
+                <button type="button" class="pd-btn pd-btn--ghost pd-btn--sm" id="dismiss-update-btn" data-i18n="dismissBtn">Dismiss</button>
+                <button type="button" class="pd-btn pd-btn--primary pd-btn--sm" id="apply-update-btn" data-i18n="updateNowBtn">Update &amp; Restart</button>
+              </div>
             </div>
           </div>
         </section>
