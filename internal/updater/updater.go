@@ -20,9 +20,10 @@ import (
 )
 
 const (
-	DefaultLatestReleaseURL = "https://github.com/Utteria/photodew-agent/releases/latest"
-	DefaultLatestReleaseAPI = "https://api.github.com/repos/Utteria/photodew-agent/releases/latest"
-	maxDownloadBytes        = 128 << 20 // 128 MB
+	DefaultLatestReleaseURL   = "https://downloads.photodew.com/agent/latest.json"
+	DefaultFallbackReleaseURL = "https://github.com/Utteria/photodew-agent/releases/latest"
+	DefaultLatestReleaseAPI   = "https://api.github.com/repos/Utteria/photodew-agent/releases/latest"
+	maxDownloadBytes          = 128 << 20 // 128 MB
 )
 
 type Status struct {
@@ -222,8 +223,8 @@ func (m *Manager) Check(force bool) (Status, error) {
 	wantAsset := expectedAssetName(m.goos, m.goarch)
 	latest, releaseURL, assetURL, checksumsURL, err := m.fetchRelease(m.releaseAPI, wantAsset)
 	if err != nil && m.releaseAPI == DefaultLatestReleaseURL {
-		// Fallback to GitHub REST API if web redirect failed.
-		latest, releaseURL, assetURL, checksumsURL, err = m.fetchRelease(DefaultLatestReleaseAPI, wantAsset)
+		// Fallback to GitHub web redirect if R2 mirror is temporarily unavailable.
+		latest, releaseURL, assetURL, checksumsURL, err = m.fetchRelease(DefaultFallbackReleaseURL, wantAsset)
 	}
 	if err != nil {
 		return m.Status(), err

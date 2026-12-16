@@ -16,8 +16,8 @@ import (
 	"time"
 )
 
-// DefaultBaseURL mirrors @photoia/ml-catalog DEFAULT_MODEL_BASE_URL.
-const DefaultBaseURL = "https://mltest.utteria.com/models/"
+// DefaultBaseURL serves verified ONNX models from PhotoDew's Cloudflare R2 CDN ($0 egress, China-friendly).
+const DefaultBaseURL = "https://downloads.photodew.com/models/"
 
 type InputSize struct {
 	Width  int `json:"width"`

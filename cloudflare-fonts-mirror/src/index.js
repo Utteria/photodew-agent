@@ -301,6 +301,198 @@ async function handleDownloadTtf(env, id, weight, url) {
   });
 }
 
+const AGENT_REPO = 'Utteria/photodew-agent';
+const AGENT_ASSETS = [
+  'PhotoDew-Agent-macos-arm64.dmg',
+  'PhotoDew-Agent-macos-amd64.dmg',
+  'PhotoDew-Agent-macos-arm64.tar.gz',
+  'PhotoDew-Agent-macos-amd64.tar.gz',
+  'PhotoDew-Agent-windows-amd64-setup.exe',
+  'PhotoDew-Agent-windows-arm64-setup.exe',
+  'PhotoDew-Agent-windows-amd64-portable.zip',
+  'PhotoDew-Agent-windows-arm64-portable.zip',
+  'PhotoDew-Agent-linux-amd64.tar.gz',
+  'PhotoDew-Agent-linux-arm64.tar.gz',
+  'PhotoDew-Agent-linux-amd64.deb',
+  'PhotoDew-Agent-linux-arm64.deb',
+  'SHA256SUMS.txt',
+];
+const UPSTREAM_MODELS = {
+  'u2netp.onnx': 'https://mltest.utteria.com/models/u2netp.onnx',
+  'silueta.onnx': 'https://mltest.utteria.com/models/silueta.onnx',
+};
+
+let memLatestTag = null;
+let memLatestTagAt = 0;
+
+async function resolveLatestAgentTag(env) {
+  const now = Date.now();
+  if (memLatestTag && now - memLatestTagAt < 2 * 60 * 1000) {
+    return memLatestTag;
+  }
+  try {
+    const res = await fetch(`https://github.com/${AGENT_REPO}/releases/latest`, {
+      redirect: 'manual',
+      headers: { 'User-Agent': 'PhotoDew-R2-Mirror/1.0' },
+    });
+    const loc = res.headers.get('Location') || '';
+    const m = loc.match(/\/releases\/tag\/(v\d+\.\d+\.\d+)/);
+    if (m) {
+      memLatestTag = m[1];
+      memLatestTagAt = now;
+      await env.FONTS_BUCKET.put('agent/latest-tag.txt', memLatestTag, {
+        httpMetadata: { contentType: 'text/plain; charset=utf-8' },
+      });
+      return memLatestTag;
+    }
+  } catch {
+    // Fall through to R2 backup
+  }
+  const saved = await env.FONTS_BUCKET.get('agent/latest-tag.txt');
+  if (saved) {
+    const tag = (await saved.text()).trim();
+    if (/^v\d+\.\d+\.\d+$/.test(tag)) {
+      memLatestTag = tag;
+      memLatestTagAt = now;
+      return tag;
+    }
+  }
+  return null;
+}
+
+function contentTypeForReleaseFile(filename) {
+  const lower = filename.toLowerCase();
+  if (lower.endsWith('.dmg')) return 'application/x-apple-diskimage';
+  if (lower.endsWith('.exe')) return 'application/vnd.microsoft.portable-executable';
+  if (lower.endsWith('.zip')) return 'application/zip';
+  if (lower.endsWith('.tar.gz')) return 'application/gzip';
+  if (lower.endsWith('.deb')) return 'application/vnd.debian.binary-package';
+  if (lower.endsWith('.txt')) return 'text/plain; charset=utf-8';
+  return 'application/octet-stream';
+}
+
+async function handleAgentLatestJson(env, origin) {
+  const tag = await resolveLatestAgentTag(env);
+  if (!tag) return respond('Latest release unavailable', 502);
+  const version = tag.replace(/^v/, '');
+  const payload = {
+    tag_name: tag,
+    version,
+    html_url: `https://github.com/${AGENT_REPO}/releases/tag/${tag}`,
+    base_url: `${origin}/agent/releases/${tag}`,
+    assets: AGENT_ASSETS.map((name) => ({
+      name,
+      browser_download_url: `${origin}/agent/releases/${tag}/${name}`,
+    })),
+  };
+  return respond(JSON.stringify(payload, null, 2), 200, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'public, max-age=120',
+  });
+}
+
+async function handleAgentReleaseAsset(request, env, tag, filename) {
+  if (!/^v\d+\.\d+\.\d+$/.test(tag)) return respond('Invalid tag', 400);
+  if (!/^(PhotoDew-Agent-[a-zA-Z0-9._-]+\.(dmg|exe|zip|tar\.gz|deb)|SHA256SUMS\.txt)$/.test(filename)) {
+    return respond('Invalid release asset', 400);
+  }
+  const r2Key = `agent/releases/${tag}/${filename}`;
+  const ct = contentTypeForReleaseFile(filename);
+
+  if (request.method === 'HEAD') {
+    const head = await env.FONTS_BUCKET.head(r2Key);
+    if (head) {
+      return respond(null, 200, {
+        'Content-Type': head.httpMetadata?.contentType || ct,
+        'Content-Length': String(head.size),
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'X-Cache': 'HIT',
+      });
+    }
+  } else {
+    const cached = await env.FONTS_BUCKET.get(r2Key);
+    if (cached) {
+      return respond(cached.body, 200, {
+        'Content-Type': cached.httpMetadata?.contentType || ct,
+        'Content-Length': String(cached.size),
+        'Content-Disposition': filename === 'SHA256SUMS.txt' ? 'inline' : `attachment; filename="${filename}"`,
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'X-Cache': 'HIT',
+      });
+    }
+  }
+
+  const upstream = `https://github.com/${AGENT_REPO}/releases/download/${tag}/${filename}`;
+  const upRes = await fetch(upstream, {
+    headers: { 'User-Agent': 'PhotoDew-R2-Mirror/1.0' },
+  });
+  if (!upRes.ok) return respond('Release asset not found upstream', upRes.status === 404 ? 404 : 502);
+  const buf = await upRes.arrayBuffer();
+
+  await env.FONTS_BUCKET.put(r2Key, buf, {
+    httpMetadata: { contentType: ct, cacheControl: 'public, max-age=31536000, immutable' },
+    customMetadata: { tag, filename },
+  });
+
+  return respond(request.method === 'HEAD' ? null : buf, 200, {
+    'Content-Type': ct,
+    'Content-Length': String(buf.byteLength),
+    'Content-Disposition': filename === 'SHA256SUMS.txt' ? 'inline' : `attachment; filename="${filename}"`,
+    'Cache-Control': 'public, max-age=31536000, immutable',
+    'X-Cache': 'MISS',
+  });
+}
+
+async function handleModelDownload(request, env, filename) {
+  if (!/^[a-z0-9._-]+\.onnx$/.test(filename)) {
+    return respond('Invalid model filename', 400);
+  }
+  const r2Key = `models/${filename}`;
+
+  if (request.method === 'HEAD') {
+    const head = await env.FONTS_BUCKET.head(r2Key);
+    if (head) {
+      return respond(null, 200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': String(head.size),
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'X-Cache': 'HIT',
+      });
+    }
+  } else {
+    const cached = await env.FONTS_BUCKET.get(r2Key);
+    if (cached) {
+      return respond(cached.body, 200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': String(cached.size),
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'X-Cache': 'HIT',
+      });
+    }
+  }
+
+  const upstream = UPSTREAM_MODELS[filename];
+  if (!upstream) return respond('Model not found', 404);
+
+  const upRes = await fetch(upstream, {
+    headers: { 'User-Agent': 'PhotoDew-R2-Mirror/1.0' },
+  });
+  if (!upRes.ok) return respond('Upstream model download failed', 502);
+  const buf = await upRes.arrayBuffer();
+
+  await env.FONTS_BUCKET.put(r2Key, buf, {
+    httpMetadata: { contentType: 'application/octet-stream', cacheControl: 'public, max-age=31536000, immutable' },
+    customMetadata: { filename },
+  });
+
+  return respond(request.method === 'HEAD' ? null : buf, 200, {
+    'Content-Type': 'application/octet-stream',
+    'Content-Length': String(buf.byteLength),
+    'Cache-Control': 'public, max-age=31536000, immutable',
+    'X-Cache': 'MISS',
+  });
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') {
@@ -314,9 +506,30 @@ export default {
     const path = url.pathname;
 
     if (path === '/' || path === '/health') {
-      return respond(JSON.stringify({ ok: true, service: 'photodew-fonts-mirror', version: 2 }), 200, {
+      return respond(JSON.stringify({ ok: true, service: 'photodew-cdn-mirror', version: 3 }), 200, {
         'Content-Type': 'application/json; charset=utf-8',
       });
+    }
+
+    if (path === '/agent/latest.json') {
+      return handleAgentLatestJson(env, url.origin);
+    }
+
+    const latestFileMatch = path.match(/^\/agent\/latest\/([^/]+)$/);
+    if (latestFileMatch) {
+      const tag = await resolveLatestAgentTag(env);
+      if (!tag) return respond('Latest release unavailable', 502);
+      return Response.redirect(`${url.origin}/agent/releases/${tag}/${latestFileMatch[1]}`, 302);
+    }
+
+    const releaseAssetMatch = path.match(/^\/agent\/releases\/([^/]+)\/([^/]+)$/);
+    if (releaseAssetMatch) {
+      return handleAgentReleaseAsset(request, env, releaseAssetMatch[1], releaseAssetMatch[2]);
+    }
+
+    const modelMatch = path.match(/^\/models\/([^/]+)$/);
+    if (modelMatch) {
+      return handleModelDownload(request, env, modelMatch[1]);
     }
 
     if (path === '/catalog.json') {
