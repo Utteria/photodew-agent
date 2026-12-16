@@ -20,6 +20,7 @@ import (
 )
 
 const (
+	DefaultLatestReleaseURL = "https://github.com/Utteria/photodew-agent/releases/latest"
 	DefaultLatestReleaseAPI = "https://api.github.com/repos/Utteria/photodew-agent/releases/latest"
 	maxDownloadBytes        = 128 << 20 // 128 MB
 )
@@ -63,7 +64,7 @@ type Manager struct {
 func NewManager(currentVersion string) *Manager {
 	return &Manager{
 		currentVersion: strings.TrimPrefix(strings.TrimSpace(currentVersion), "v"),
-		releaseAPI:     DefaultLatestReleaseAPI,
+		releaseAPI:     DefaultLatestReleaseURL,
 		client:         &http.Client{Timeout: 20 * time.Second},
 		status: Status{
 			CurrentVersion: strings.TrimPrefix(strings.TrimSpace(currentVersion), "v"),
@@ -139,6 +140,70 @@ func parseSHA256Sums(text string) map[string]string {
 	return out
 }
 
+func (m *Manager) fetchRelease(endpoint, wantAsset string) (latest, releaseURL, assetURL, checksumsURL string, err error) {
+	noRedirectClient := *m.client
+	noRedirectClient.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+
+	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
+	if err != nil {
+		return "", "", "", "", err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "PhotoDew-Agent/"+m.currentVersion)
+
+	resp, err := noRedirectClient.Do(req)
+	if err != nil {
+		return "", "", "", "", fmt.Errorf("check release: %w", err)
+	}
+	defer resp.Body.Close()
+
+	// Fast, zero-rate-limit path: GitHub /releases/latest 302 redirect to /releases/tag/<tag>.
+	if resp.StatusCode == http.StatusFound || resp.StatusCode == http.StatusMovedPermanently || resp.StatusCode == http.StatusTemporaryRedirect {
+		loc := strings.TrimSpace(resp.Header.Get("Location"))
+		const marker = "/releases/tag/"
+		if idx := strings.Index(loc, marker); idx > 0 {
+			base := loc[:idx]
+			tag := strings.TrimSpace(loc[idx+len(marker):])
+			if q := strings.IndexAny(tag, "?#/"); q >= 0 {
+				tag = tag[:q]
+			}
+			if tag != "" {
+				latest = strings.TrimPrefix(tag, "v")
+				releaseURL = base + marker + tag
+				if wantAsset != "" {
+					assetURL = base + "/releases/download/" + tag + "/" + wantAsset
+				}
+				checksumsURL = base + "/releases/download/" + tag + "/SHA256SUMS.txt"
+				return latest, releaseURL, assetURL, checksumsURL, nil
+			}
+		}
+		return "", "", "", "", fmt.Errorf("unexpected release redirect: %s", loc)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		return "", "", "", "", fmt.Errorf("release API HTTP %d", resp.StatusCode)
+	}
+
+	var rel githubRelease
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&rel); err != nil {
+		return "", "", "", "", fmt.Errorf("decode release: %w", err)
+	}
+
+	latest = strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v")
+	releaseURL = rel.HTMLURL
+	for _, a := range rel.Assets {
+		if a.Name == wantAsset {
+			assetURL = a.BrowserDownloadURL
+		}
+		if a.Name == "SHA256SUMS.txt" {
+			checksumsURL = a.BrowserDownloadURL
+		}
+	}
+	return latest, releaseURL, assetURL, checksumsURL, nil
+}
+
 // Check queries GitHub Releases for a newer version. Uses a 1-hour cache unless force is true.
 func (m *Manager) Check(force bool) (Status, error) {
 	m.mu.RLock()
@@ -154,37 +219,14 @@ func (m *Manager) Check(force bool) (Status, error) {
 	}
 	m.mu.RUnlock()
 
-	req, err := http.NewRequest(http.MethodGet, m.releaseAPI, nil)
+	wantAsset := expectedAssetName(m.goos, m.goarch)
+	latest, releaseURL, assetURL, checksumsURL, err := m.fetchRelease(m.releaseAPI, wantAsset)
+	if err != nil && m.releaseAPI == DefaultLatestReleaseURL {
+		// Fallback to GitHub REST API if web redirect failed.
+		latest, releaseURL, assetURL, checksumsURL, err = m.fetchRelease(DefaultLatestReleaseAPI, wantAsset)
+	}
 	if err != nil {
 		return m.Status(), err
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "PhotoDew-Agent/"+m.currentVersion)
-
-	resp, err := m.client.Do(req)
-	if err != nil {
-		return m.Status(), fmt.Errorf("check release: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return m.Status(), fmt.Errorf("release API HTTP %d", resp.StatusCode)
-	}
-
-	var rel githubRelease
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&rel); err != nil {
-		return m.Status(), fmt.Errorf("decode release: %w", err)
-	}
-
-	latest := strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v")
-	wantAsset := expectedAssetName(m.goos, m.goarch)
-	var assetURL, checksumsURL string
-	for _, a := range rel.Assets {
-		if a.Name == wantAsset {
-			assetURL = a.BrowserDownloadURL
-		}
-		if a.Name == "SHA256SUMS.txt" {
-			checksumsURL = a.BrowserDownloadURL
-		}
 	}
 
 	avail := latest != "" && CompareSemver(m.currentVersion, latest) < 0 && assetURL != ""
@@ -195,7 +237,7 @@ func (m *Manager) Check(force bool) (Status, error) {
 		CurrentVersion:  m.currentVersion,
 		LatestVersion:   latest,
 		UpdateAvailable: avail,
-		ReleaseURL:      rel.HTMLURL,
+		ReleaseURL:      releaseURL,
 		AssetName:       wantAsset,
 		AssetURL:        assetURL,
 		ChecksumsURL:    checksumsURL,

@@ -89,3 +89,34 @@ func TestCheckAndVerifySHA256(t *testing.T) {
 		t.Fatal("expected checksum mismatch error for tampered payload")
 	}
 }
+
+func TestCheckViaRedirect(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/Utteria/photodew-agent/releases/latest", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://github.com/Utteria/photodew-agent/releases/tag/v0.5.9", http.StatusFound)
+	})
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+
+	m := NewManager("0.5.1")
+	m.releaseAPI = ts.URL + "/Utteria/photodew-agent/releases/latest"
+	m.client = ts.Client()
+	m.goos = "darwin"
+	m.goarch = "arm64"
+
+	st, err := m.Check(true)
+	if err != nil {
+		t.Fatalf("Check via redirect failed: %v", err)
+	}
+	if !st.UpdateAvailable || st.LatestVersion != "0.5.9" {
+		t.Fatalf("expected updateAvailable=true latest=0.5.9, got %+v", st)
+	}
+	wantAssetURL := "https://github.com/Utteria/photodew-agent/releases/download/v0.5.9/PhotoDew-Agent-macos-arm64.dmg"
+	if st.AssetURL != wantAssetURL {
+		t.Fatalf("expected assetURL %q, got %q", wantAssetURL, st.AssetURL)
+	}
+	wantSumsURL := "https://github.com/Utteria/photodew-agent/releases/download/v0.5.9/SHA256SUMS.txt"
+	if st.ChecksumsURL != wantSumsURL {
+		t.Fatalf("expected checksumsURL %q, got %q", wantSumsURL, st.ChecksumsURL)
+	}
+}

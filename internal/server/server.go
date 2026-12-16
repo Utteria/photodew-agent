@@ -27,7 +27,7 @@ import (
 )
 
 const (
-	AgentVersion    = "0.5.1"
+	AgentVersion    = "0.5.2"
 	ProtocolVersion = 1
 )
 
