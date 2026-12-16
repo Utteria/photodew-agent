@@ -789,12 +789,32 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .pd-catalog-card__official-preview {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  align-items: flex-start;
+  gap: 8px;
   padding: 12px 14px;
   border-radius: var(--r-md);
   background: var(--bg-canvas);
-  border: var(--w-hair) dashed var(--border-strong);
+  border: var(--w-hair) solid var(--border);
   min-inline-size: 0;
+  overflow: hidden;
+}
+.pd-catalog-card__specimen-img {
+  display: block;
+  max-inline-size: 100%;
+  block-size: 38px;
+  inline-size: auto;
+  object-fit: contain;
+  object-position: left center;
+  user-select: none;
+  pointer-events: none;
+}
+[data-theme="dark"] .pd-catalog-card__specimen-img {
+  filter: invert(0.92);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .pd-catalog-card__specimen-img {
+    filter: invert(0.92);
+  }
 }
 .pd-catalog-card__official-sample {
   font-size: var(--fs-14);
@@ -806,8 +826,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   white-space: nowrap;
 }
 .pd-catalog-card__official-note {
-  font-size: var(--fs-12);
-  line-height: 1.5;
+  font-size: var(--fs-11);
+  line-height: 1.45;
   color: var(--muted);
 }
 .pd-local-card {

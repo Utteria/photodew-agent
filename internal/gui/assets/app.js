@@ -868,13 +868,25 @@ function createCatalogCard(font, sampleText, fontSize) {
   if (isOfficial && !installed) {
     const box = document.createElement('div');
     box.className = 'pd-catalog-card__official-preview';
-    const sample = document.createElement('div');
-    sample.className = 'pd-catalog-card__official-sample';
-    sample.textContent = font.specimenNote || font.family;
+    const img = document.createElement('img');
+    img.className = 'pd-catalog-card__specimen-img';
+    img.src = `${catalogMirrorBase}/specimens/${encodeURIComponent(font.id)}.png`;
+    img.alt = font.family;
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.style.height = `${Math.max(26, Math.round(fontSize * 1.45))}px`;
+    const fallback = document.createElement('div');
+    fallback.className = 'pd-catalog-card__official-sample';
+    fallback.textContent = font.specimenNote || font.family;
+    fallback.hidden = true;
+    img.addEventListener('error', () => {
+      img.hidden = true;
+      fallback.hidden = false;
+    });
     const note = document.createElement('div');
     note.className = 'pd-catalog-card__official-note';
-    note.textContent = t('dropTitle');
-    box.append(sample, note);
+    note.textContent = font.specimenNote ? `${font.specimenNote} · ${t('dropTitle')}` : t('dropTitle');
+    box.append(img, fallback, note);
     card.append(head, box);
   } else {
     const preview = document.createElement('div');
@@ -1801,10 +1813,13 @@ function setupStudioTab() {
   document.getElementById('rescan-icc-btn')?.addEventListener('click', () => void loadStudio(true));
 }
 document.getElementById('catalog-size-slider')?.addEventListener('input', (e) => {
-  const val = e.target.value;
+  const val = Number(e.target.value);
   document.getElementById('catalog-size-val').textContent = `${val}px`;
   document.querySelectorAll('.pd-catalog-card__preview').forEach((el) => {
     el.style.fontSize = `${val}px`;
+  });
+  document.querySelectorAll('.pd-catalog-card__specimen-img').forEach((img) => {
+    img.style.height = `${Math.max(26, Math.round(val * 1.45))}px`;
   });
 });
 document.getElementById('catalog-load-more')?.addEventListener('click', loadMoreCatalogFonts);

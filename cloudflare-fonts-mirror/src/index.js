@@ -605,6 +605,17 @@ export default {
       });
     }
 
+    const specimenMatch = path.match(/^\/specimens\/([a-z0-9-]+)\.png$/);
+    if (specimenMatch) {
+      const obj = await env.FONTS_BUCKET.get(`specimens/${specimenMatch[1]}.png`);
+      if (!obj) return respond('Specimen not found', 404);
+      return respond(obj.body, 200, {
+        'Content-Type': 'image/png',
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'X-Cache': 'HIT',
+      });
+    }
+
     const previewMatch = path.match(/^\/preview\/([a-z0-9-]+)\.woff2$/);
     if (previewMatch) {
       return handlePreviewWoff2(env, previewMatch[1], url);
