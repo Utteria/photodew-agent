@@ -73,6 +73,8 @@ void pdTrayStart(
   NSString *quit = quitText ? [NSString stringWithUTF8String:quitText] : @"Quit PhotoDew Agent";
 
   dispatch_async(dispatch_get_main_queue(), ^{
+    // Pure menu-bar companion app: never occupy a Dock icon on macOS.
+    [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
     if (gStatusItem != nil) {
       return;
     }

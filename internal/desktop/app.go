@@ -6,7 +6,9 @@ import (
 	_ "embed"
 	"io/fs"
 	"net/http"
+	"os"
 	"sync"
+	"time"
 
 	"github.com/Utteria/photodew-agent/internal/i18n"
 	"github.com/wailsapp/wails/v2"
@@ -115,23 +117,16 @@ func (a *desktopApp) startup(ctx context.Context) {
 			a.mu.Lock()
 			a.quitting = true
 			a.mu.Unlock()
+			stopTray()
 			if a.ctx != nil {
 				runtime.Quit(a.ctx)
 			}
+			go func() {
+				time.Sleep(1500 * time.Millisecond)
+				os.Exit(0)
+			}()
 		},
 	})
-}
-
-func (a *desktopApp) beforeClose(ctx context.Context) bool {
-	a.mu.RLock()
-	quitting := a.quitting
-	a.mu.RUnlock()
-	if quitting {
-		return false
-	}
-	// Hide window to menu bar / tray instead of terminating the background font bridge.
-	runtime.WindowHide(ctx)
-	return true
 }
 
 func (a *desktopApp) shutdown(_ context.Context) {
@@ -153,9 +148,8 @@ func Run(cfg Config) error {
 			Assets:  cfg.Assets,
 			Handler: cfg.Handler,
 		},
-		OnStartup:     app.startup,
-		OnBeforeClose: app.beforeClose,
-		OnShutdown:    app.shutdown,
+		OnStartup:  app.startup,
+		OnShutdown: app.shutdown,
 		Mac: &mac.Options{
 			TitleBar: mac.TitleBarDefault(),
 			About: &mac.AboutInfo{

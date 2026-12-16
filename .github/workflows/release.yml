@@ -79,6 +79,7 @@ jobs:
             <key>CFBundleExecutable</key><string>photodew-agent</string>
             <key>CFBundlePackageType</key><string>APPL</string>
             <key>LSMinimumSystemVersion</key><string>12.0</string>
+            <key>LSUIElement</key><true/>
           </dict>
           </plist>
           EOF
