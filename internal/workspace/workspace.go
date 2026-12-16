@@ -602,5 +602,5 @@ func (m *Manager) RestoreVersion(rootID, relPath, versionID string) (FileEntry, 
 	if err != nil {
 		return FileEntry{}, VersionRecord{}, fmt.Errorf("version object missing: %w", err)
 	}
-	return m.WriteFileVersioned(rootID, cleanRel, data, "restore", "Restored from "+versionID)
+	return m.WriteFileVersioned(rootID, cleanRel, data, "restore", "Restored")
 }

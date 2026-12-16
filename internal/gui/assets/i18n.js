@@ -286,7 +286,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "Checking for updates…",
     "upToDate": "You are up to date (v{version}).",
     "updateAvailableTitle": "Update Available",
-    "updateAvailableDesc": "Download, verify SHA-256 checksum, and restart automatically in one click.",
+    "updateAvailableDesc": "Download and restart automatically in one click.",
     "updateNowBtn": "Update & Restart",
     "updateDownloading": "Downloading update…",
     "updateVerifying": "Verifying SHA-256 signature…",
@@ -295,7 +295,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "Version",
     "modelsTitle": "Offline Cutout Models (Optional)",
     "modelsBadge": "Non-Generative · Local",
-    "modelsDesc": "Optional ONNX foreground segmentation models for one-click cutout. Downloaded on demand to local disk with SHA-256 verification — zero images uploaded.",
+    "modelsDesc": "Optional local cutout models downloaded on demand. Everything runs locally — zero images uploaded.",
     "modelFastName": "Fast Cutout (U2-Netp)",
     "modelQualityName": "High-Precision Cutout (Silueta)",
     "modelDownloadBtn": "Download",
@@ -306,7 +306,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "Workspaces",
     "segAssets": "Assets",
     "segModels": "Cutout Models",
-    "segICC": "ICC Profiles"
+    "segICC": "ICC Profiles",
+    "modelFastDesc": "Fast everyday background removal",
+    "modelQualityDesc": "Finer edges for portraits & products"
   },
   "zh-CN": {
     "navOverview": "概览",
@@ -410,7 +412,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "正在检查更新…",
     "upToDate": "已是最新版本 (v{version})。",
     "updateAvailableTitle": "发现新版本",
-    "updateAvailableDesc": "一键自动下载、校验 SHA-256 校验和并重启。",
+    "updateAvailableDesc": "一键自动下载更新并重启。",
     "updateNowBtn": "更新并重启",
     "updateDownloading": "正在下载更新…",
     "updateVerifying": "正在校验 SHA-256 签名…",
@@ -419,7 +421,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "版本",
     "modelsTitle": "离线抠图模型（可选）",
     "modelsBadge": "非生成式 · 纯本地",
-    "modelsDesc": "可选 ONNX 前景蒙版分割模型，用于一键抠图。按需下载至本机磁盘并校验 SHA-256，绝不上传任何图片。",
+    "modelsDesc": "按需下载至本机的离线去背模型。全部在本地计算，绝不上传图片。",
     "modelFastName": "轻量快速抠图 (U2-Netp)",
     "modelQualityName": "高精度抠图 (Silueta)",
     "modelDownloadBtn": "下载",
@@ -430,7 +432,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "工作区直存",
     "segAssets": "创意素材",
     "segModels": "离线抠图模型",
-    "segICC": "ICC 色彩"
+    "segICC": "ICC 色彩",
+    "modelFastDesc": "适合日常快速去背",
+    "modelQualityDesc": "适合人像与商品精细边缘"
   },
   "zh-TW": {
     "navOverview": "總覽",
@@ -534,7 +538,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "正在檢查更新…",
     "upToDate": "目前已是最新版本 (v{version})。",
     "updateAvailableTitle": "發現新版本",
-    "updateAvailableDesc": "一鍵自動下載、驗證 SHA-256 校驗碼並重新啟動。",
+    "updateAvailableDesc": "一鍵自動下載更新並重啟。",
     "updateNowBtn": "更新並重新啟動",
     "updateDownloading": "正在下載更新…",
     "updateVerifying": "正在驗證 SHA-256 簽章…",
@@ -543,7 +547,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "版本",
     "modelsTitle": "離線去背模型（選用）",
     "modelsBadge": "非生成式 · 純本機",
-    "modelsDesc": "選用 ONNX 前景遮罩分割模型，用於一鍵去背。依需求下載至本機磁碟並驗證 SHA-256，絕不上傳任何圖片。",
+    "modelsDesc": "依需求下載至本機的離線去背模型。全部在本機計算，絕不上傳圖片。",
     "modelFastName": "輕量快速去背 (U2-Netp)",
     "modelQualityName": "高精度去背 (Silueta)",
     "modelDownloadBtn": "下載",
@@ -554,7 +558,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "工作區直存",
     "segAssets": "創意素材",
     "segModels": "離線去背模型",
-    "segICC": "ICC 色彩"
+    "segICC": "ICC 色彩",
+    "modelFastDesc": "適合日常快速去背",
+    "modelQualityDesc": "適合人像與商品精細邊緣"
   },
   "ja": {
     "navOverview": "概要",
@@ -658,7 +664,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "アップデートを確認しています…",
     "upToDate": "最新バージョンです (v{version})。",
     "updateAvailableTitle": "アップデートがあります",
-    "updateAvailableDesc": "ワンクリックでダウンロード、SHA-256 チェックサムの検証、自動再起動を行います。",
+    "updateAvailableDesc": "ワンクリックで自動ダウンロードして再起動します。",
     "updateNowBtn": "アップデートして再起動",
     "updateDownloading": "アップデートをダウンロード中…",
     "updateVerifying": "SHA-256 署名を検証中…",
@@ -667,7 +673,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "バージョン",
     "modelsTitle": "オフライン切り抜きモデル（任意）",
     "modelsBadge": "非生成 · ローカル",
-    "modelsDesc": "ワンクリック切り抜き用の任意ONNX前景分割モデル。必要時にローカル保存しSHA-256検証—画像は一切アップロードされません。",
+    "modelsDesc": "必要なときだけローカルに保存できる切り抜きモデル。画像は一切アップロードされません。",
     "modelFastName": "高速切り抜き (U2-Netp)",
     "modelQualityName": "高精度切り抜き (Silueta)",
     "modelDownloadBtn": "ダウンロード",
@@ -678,7 +684,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "ワークスペース",
     "segAssets": "素材",
     "segModels": "切り抜きモデル",
-    "segICC": "ICC"
+    "segICC": "ICC",
+    "modelFastDesc": "日常の素早い背景切り抜き向け",
+    "modelQualityDesc": "人物や商品の繊細な輪郭向け"
   },
   "ko": {
     "navOverview": "개요",
@@ -782,7 +790,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "업데이트 확인 중…",
     "upToDate": "최신 버전입니다 (v{version}).",
     "updateAvailableTitle": "새 버전 사용 가능",
-    "updateAvailableDesc": "한 번의 클릭으로 다운로드, SHA-256 체크섬 검증 및 자동 재시작을 진행합니다.",
+    "updateAvailableDesc": "원클릭으로 자동 다운로드 후 재시작합니다.",
     "updateNowBtn": "업데이트 및 재시작",
     "updateDownloading": "업데이트 다운로드 중…",
     "updateVerifying": "SHA-256 서명 검증 중…",
@@ -791,7 +799,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "버전",
     "modelsTitle": "오프라인 누끼 모델 (선택)",
     "modelsBadge": "비생성 · 로컬",
-    "modelsDesc": "원클릭 누끼용 선택적 ONNX 전경 분할 모델입니다. 필요 시 로컬에 다운로드하고 SHA-256을 검증하며 이미지는 업로드되지 않습니다.",
+    "modelsDesc": "필요할 때 로컬에 다운로드하는 오프라인 누끼 모델입니다. 이미지는 업로드되지 않습니다.",
     "modelFastName": "빠른 누끼 (U2-Netp)",
     "modelQualityName": "고정밀 누끼 (Silueta)",
     "modelDownloadBtn": "다운로드",
@@ -802,7 +810,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "작업 공간",
     "segAssets": "소재",
     "segModels": "누끼 모델",
-    "segICC": "ICC 프로필"
+    "segICC": "ICC 프로필",
+    "modelFastDesc": "일상적인 빠른 배경 제거용",
+    "modelQualityDesc": "인물·상품의 섬세한 경계선용"
   },
   "es": {
     "navOverview": "Resumen",
@@ -906,7 +916,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "Buscando actualizaciones…",
     "upToDate": "Tienes la última versión (v{version}).",
     "updateAvailableTitle": "Actualización disponible",
-    "updateAvailableDesc": "Descarga, verifica la suma de comprobación SHA-256 y reinicia automáticamente en un clic.",
+    "updateAvailableDesc": "Descarga y reinicia automáticamente con un clic.",
     "updateNowBtn": "Actualizar y reiniciar",
     "updateDownloading": "Descargando actualización…",
     "updateVerifying": "Verificando firma SHA-256…",
@@ -915,7 +925,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "Versión",
     "modelsTitle": "Modelos de recorte sin conexión (opcional)",
     "modelsBadge": "No generativo · Local",
-    "modelsDesc": "Modelos ONNX opcionales de segmentación para recorte en un clic. Descarga local bajo demanda con verificación SHA-256 y cero subidas.",
+    "modelsDesc": "Modelos locales opcionales de recorte bajo demanda. Todo se procesa en tu equipo sin subir imágenes.",
     "modelFastName": "Recorte rápido (U2-Netp)",
     "modelQualityName": "Recorte de alta precisión (Silueta)",
     "modelDownloadBtn": "Descargar",
@@ -926,7 +936,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "Espacios",
     "segAssets": "Recursos",
     "segModels": "Modelos",
-    "segICC": "Perfiles ICC"
+    "segICC": "Perfiles ICC",
+    "modelFastDesc": "Eliminación rápida de fondo para uso diario",
+    "modelQualityDesc": "Bordes más finos para retratos y productos"
   },
   "fr": {
     "navOverview": "Aperçu",
@@ -1030,7 +1042,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "Recherche de mises à jour…",
     "upToDate": "Vous utilisez la dernière version (v{version}).",
     "updateAvailableTitle": "Mise à jour disponible",
-    "updateAvailableDesc": "Téléchargez, vérifiez la somme de contrôle SHA-256 et redémarrez automatiquement en un clic.",
+    "updateAvailableDesc": "Télécharge et redémarre automatiquement en un clic.",
     "updateNowBtn": "Mettre à jour et redémarrer",
     "updateDownloading": "Téléchargement de la mise à jour…",
     "updateVerifying": "Vérification de la signature SHA-256…",
@@ -1039,7 +1051,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "Version",
     "modelsTitle": "Modèles de détourage hors ligne (optionnel)",
     "modelsBadge": "Non génératif · Local",
-    "modelsDesc": "Modèles ONNX optionnels de segmentation pour le détourage en un clic. Téléchargés localement avec vérification SHA-256, zéro envoi.",
+    "modelsDesc": "Modèles de détourage locaux optionnels à la demande. Tout s'exécute localement, sans aucun envoi.",
     "modelFastName": "Détourage rapide (U2-Netp)",
     "modelQualityName": "Détourage haute précision (Silueta)",
     "modelDownloadBtn": "Télécharger",
@@ -1050,7 +1062,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "Espaces",
     "segAssets": "Ressources",
     "segModels": "Modèles",
-    "segICC": "Profils ICC"
+    "segICC": "Profils ICC",
+    "modelFastDesc": "Détourage rapide au quotidien",
+    "modelQualityDesc": "Contours fins pour portraits et produits"
   },
   "de": {
     "navOverview": "Übersicht",
@@ -1154,7 +1168,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "Suche nach Updates…",
     "upToDate": "Sie sind auf dem neuesten Stand (v{version}).",
     "updateAvailableTitle": "Update verfügbar",
-    "updateAvailableDesc": "Mit einem Klick herunterladen, SHA-256-Prüfsumme verifizieren und automatisch neu starten.",
+    "updateAvailableDesc": "Mit einem Klick automatisch laden und neu starten.",
     "updateNowBtn": "Aktualisieren & neu starten",
     "updateDownloading": "Update wird heruntergeladen…",
     "updateVerifying": "SHA-256-Signatur wird überprüft…",
@@ -1163,7 +1177,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "Version",
     "modelsTitle": "Offline-Freistellmodelle (Optional)",
     "modelsBadge": "Nicht generativ · Lokal",
-    "modelsDesc": "Optionale ONNX-Segmentierungsmodelle für Ein-Klick-Freistellung. Lokaler Download mit SHA-256-Prüfung — kein Bilder-Upload.",
+    "modelsDesc": "Optionale lokale Freistellmodelle nach Bedarf. Alles läuft lokal — keine Bilder werden hochgeladen.",
     "modelFastName": "Schnelles Freistellen (U2-Netp)",
     "modelQualityName": "Hochpräzises Freistellen (Silueta)",
     "modelDownloadBtn": "Herunterladen",
@@ -1174,7 +1188,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "Arbeitsbereiche",
     "segAssets": "Assets",
     "segModels": "Modelle",
-    "segICC": "ICC-Profile"
+    "segICC": "ICC-Profile",
+    "modelFastDesc": "Schnelles Freistellen für den Alltag",
+    "modelQualityDesc": "Feinere Kanten für Porträts & Produkte"
   },
   "pt-BR": {
     "navOverview": "Visão geral",
@@ -1278,7 +1294,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "Verificando atualizações…",
     "upToDate": "Você já está na versão mais recente (v{version}).",
     "updateAvailableTitle": "Atualização disponível",
-    "updateAvailableDesc": "Baixe, verifique a soma de verificação SHA-256 e reinicie automaticamente com um clique.",
+    "updateAvailableDesc": "Baixe e reinicie automaticamente em um clique.",
     "updateNowBtn": "Atualizar e reiniciar",
     "updateDownloading": "Baixando atualização…",
     "updateVerifying": "Verificando assinatura SHA-256…",
@@ -1287,7 +1303,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "Versão",
     "modelsTitle": "Modelos de recorte offline (opcional)",
     "modelsBadge": "Não generativo · Local",
-    "modelsDesc": "Modelos ONNX opcionais de segmentação para recorte em um clique. Download local sob demanda com verificação SHA-256 e zero envios.",
+    "modelsDesc": "Modelos locais opcionais de recorte sob demanda. Tudo roda no seu dispositivo, sem enviar imagens.",
     "modelFastName": "Recorte rápido (U2-Netp)",
     "modelQualityName": "Recorte de alta precisão (Silueta)",
     "modelDownloadBtn": "Baixar",
@@ -1298,7 +1314,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "Espaços",
     "segAssets": "Recursos",
     "segModels": "Modelos",
-    "segICC": "Perfis ICC"
+    "segICC": "Perfis ICC",
+    "modelFastDesc": "Remoção rápida de fundo no dia a dia",
+    "modelQualityDesc": "Bordas mais finas para retratos e produtos"
   },
   "ru": {
     "navOverview": "Обзор",
@@ -1402,7 +1420,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "Проверка обновлений…",
     "upToDate": "Установлена последняя версия (v{version}).",
     "updateAvailableTitle": "Доступно обновление",
-    "updateAvailableDesc": "Скачайте, проверьте контрольную сумму SHA-256 и автоматически перезапустите в один клик.",
+    "updateAvailableDesc": "Автоматическая загрузка и перезапуск в один клик.",
     "updateNowBtn": "Обновить и перезапустить",
     "updateDownloading": "Загрузка обновления…",
     "updateVerifying": "Проверка подписи SHA-256…",
@@ -1411,7 +1429,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "Версия",
     "modelsTitle": "Офлайн-модели вырезания (опционально)",
     "modelsBadge": "Не генеративный · Локально",
-    "modelsDesc": "Опциональные ONNX-модели сегментации для вырезания в один клик. Локальная загрузка с проверкой SHA-256 без отправки изображений.",
+    "modelsDesc": "Опциональные локальные модели вырезания по запросу. Всё работает на устройстве без отправки фото.",
     "modelFastName": "Быстрое вырезание (U2-Netp)",
     "modelQualityName": "Точное вырезание (Silueta)",
     "modelDownloadBtn": "Скачать",
@@ -1422,7 +1440,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "Проекты",
     "segAssets": "Ресурсы",
     "segModels": "Модели",
-    "segICC": "ICC-профили"
+    "segICC": "ICC-профили",
+    "modelFastDesc": "Быстрое удаление фона на каждый день",
+    "modelQualityDesc": "Точные края для портретов и товаров"
   },
   "it": {
     "navOverview": "Panoramica",
@@ -1526,7 +1546,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "Controllo aggiornamenti in corso…",
     "upToDate": "Hai già la versione più recente (v{version}).",
     "updateAvailableTitle": "Aggiornamento disponibile",
-    "updateAvailableDesc": "Scarica, verifica il checksum SHA-256 e riavvia automaticamente con un clic.",
+    "updateAvailableDesc": "Scarica e riavvia automaticamente con un clic.",
     "updateNowBtn": "Aggiorna e riavvia",
     "updateDownloading": "Download dell'aggiornamento…",
     "updateVerifying": "Verifica della firma SHA-256…",
@@ -1535,7 +1555,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "Versione",
     "modelsTitle": "Modelli di scontorno offline (opzionale)",
     "modelsBadge": "Non generativo · Locale",
-    "modelsDesc": "Modelli ONNX opzionali di segmentazione per lo scontorno in un clic. Download locale con verifica SHA-256 e zero caricamenti.",
+    "modelsDesc": "Modelli locali opzionali di scontorno su richiesta. Tutto gira in locale, zero immagini caricate.",
     "modelFastName": "Scontorno rapido (U2-Netp)",
     "modelQualityName": "Scontorno alta precisione (Silueta)",
     "modelDownloadBtn": "Scarica",
@@ -1546,7 +1566,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "Spazi",
     "segAssets": "Risorse",
     "segModels": "Modelli",
-    "segICC": "Profili ICC"
+    "segICC": "Profili ICC",
+    "modelFastDesc": "Rimozione rapida dello sfondo",
+    "modelQualityDesc": "Bordi precisi per ritratti e prodotti"
   },
   "vi": {
     "navOverview": "Tổng quan",
@@ -1650,7 +1672,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "Đang kiểm tra cập nhật…",
     "upToDate": "Bạn đang dùng phiên bản mới nhất (v{version}).",
     "updateAvailableTitle": "Có bản cập nhật mới",
-    "updateAvailableDesc": "Tải xuống, xác minh mã kiểm tra SHA-256 và tự động khởi động lại chỉ với một cú nhấp.",
+    "updateAvailableDesc": "Tự động tải xuống và khởi động lại chỉ với một chạm.",
     "updateNowBtn": "Cập nhật & Khởi động lại",
     "updateDownloading": "Đang tải bản cập nhật…",
     "updateVerifying": "Đang xác minh chữ ký SHA-256…",
@@ -1659,7 +1681,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "Phiên bản",
     "modelsTitle": "Mô hình tách nền ngoại tuyến (Tùy chọn)",
     "modelsBadge": "Phi tạo sinh · Cục bộ",
-    "modelsDesc": "Mô hình phân đoạn ONNX tùy chọn để tách nền một chạm. Tải về máy khi cần và xác minh SHA-256 — không tải ảnh lên mạng.",
+    "modelsDesc": "Mô hình tách nền ngoại tuyến tùy chọn tải theo nhu cầu. Xử lý hoàn toàn cục bộ, không tải ảnh lên.",
     "modelFastName": "Tách nền nhanh (U2-Netp)",
     "modelQualityName": "Tách nền chính xác cao (Silueta)",
     "modelDownloadBtn": "Tải xuống",
@@ -1670,7 +1692,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "Thư mục lưu",
     "segAssets": "Tài nguyên",
     "segModels": "Mô hình",
-    "segICC": "Hồ sơ ICC"
+    "segICC": "Hồ sơ ICC",
+    "modelFastDesc": "Tách nền nhanh hằng ngày",
+    "modelQualityDesc": "Viền sắc nét cho chân dung & sản phẩm"
   },
   "th": {
     "navOverview": "ภาพรวม",
@@ -1774,7 +1798,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "กำลังตรวจสอบการอัปเดต…",
     "upToDate": "คุณใช้เวอร์ชันล่าสุดแล้ว (v{version})",
     "updateAvailableTitle": "มีอัปเดตใหม่",
-    "updateAvailableDesc": "ดาวน์โหลด ตรวจสอบค่าเช็กซัม SHA-256 และรีสตาร์ทอัตโนมัติได้ในคลิกเดียว",
+    "updateAvailableDesc": "ดาวน์โหลดและรีสตาร์ทอัตโนมัติในคลิกเดียว",
     "updateNowBtn": "อัปเดตและรีสตาร์ท",
     "updateDownloading": "กำลังดาวน์โหลดการอัปเดต…",
     "updateVerifying": "กำลังตรวจสอบลายเซ็น SHA-256…",
@@ -1783,7 +1807,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "เวอร์ชัน",
     "modelsTitle": "โมเดลตัดพื้นหลังออฟไลน์ (ตัวเลือก)",
     "modelsBadge": "ไม่ใช้ Generative · บนเครื่อง",
-    "modelsDesc": "โมเดล ONNX สำหรับตัดวัตถุแบบคลิกเดียว ดาวน์โหลดลงเครื่องเมื่อต้องการพร้อมตรวจ SHA-256 ไม่มีการอัปโหลดภาพ",
+    "modelsDesc": "โมเดลตัดพื้นหลังแบบออฟไลน์เลือกดาวน์โหลดได้ตามต้องการ ประมวลผลในเครื่องทั้งหมด ไม่อัปโหลดภาพ",
     "modelFastName": "ตัดพื้นหลังแบบเร็ว (U2-Netp)",
     "modelQualityName": "ตัดพื้นหลังความละเอียดสูง (Silueta)",
     "modelDownloadBtn": "ดาวน์โหลด",
@@ -1794,7 +1818,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "พื้นที่งาน",
     "segAssets": "สื่อสร้างสรรค์",
     "segModels": "โมเดลตัดภาพ",
-    "segICC": "โปรไฟล์ ICC"
+    "segICC": "โปรไฟล์ ICC",
+    "modelFastDesc": "ลบพื้นหลังรวดเร็วสำหรับงานทั่วไป",
+    "modelQualityDesc": "เก็บขอบละเอียดสำหรับภาพบุคคลและสินค้า"
   },
   "ar": {
     "navOverview": "نظرة عامة",
@@ -1898,7 +1924,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "جارٍ التحقق من التحديثات…",
     "upToDate": "لديك أحدث إصدار (v{version}).",
     "updateAvailableTitle": "يتوفر تحديث جديد",
-    "updateAvailableDesc": "قم بالتنزيل والتحقق من قيمة SHA-256 وإعادة التشغيل تلقائيًا بنقرة واحدة.",
+    "updateAvailableDesc": "تنزيل وإعادة تشغيل تلقائي بنقرة واحدة.",
     "updateNowBtn": "التحديث وإعادة التشغيل",
     "updateDownloading": "جارٍ تنزيل التحديث…",
     "updateVerifying": "جارٍ التحقق من توقيع SHA-256…",
@@ -1907,7 +1933,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "الإصدار",
     "modelsTitle": "نماذج القص دون اتصال (اختياري)",
     "modelsBadge": "غير توليدي · محلي",
-    "modelsDesc": "نماذج ONNX اختيارية لفصل المقدمة بنقرة واحدة. تُحمَّل محليًا عند الطلب مع تحقق SHA-256 دون رفع أي صور.",
+    "modelsDesc": "نماذج قص محلية اختيارية تُحمَّل عند الحاجة. كل شيء يعمل محليًا دون رفع أي صور.",
     "modelFastName": "قص سريع (U2-Netp)",
     "modelQualityName": "قص عالي الدقة (Silueta)",
     "modelDownloadBtn": "تنزيل",
@@ -1918,7 +1944,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "مساحات العمل",
     "segAssets": "الأصول",
     "segModels": "نماذج القص",
-    "segICC": "ملفات ICC"
+    "segICC": "ملفات ICC",
+    "modelFastDesc": "إزالة سريعة للخلفية للاستخدام اليومي",
+    "modelQualityDesc": "حواف أدق للصور الشخصية والمنتجات"
   },
   "id": {
     "navOverview": "Ringkasan",
@@ -2022,7 +2050,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "Memeriksa pembaruan…",
     "upToDate": "Anda sudah menggunakan versi terbaru (v{version}).",
     "updateAvailableTitle": "Pembaruan tersedia",
-    "updateAvailableDesc": "Unduh, verifikasi checksum SHA-256, dan mulai ulang otomatis dalam satu klik.",
+    "updateAvailableDesc": "Unduh dan mulai ulang otomatis dalam satu klik.",
     "updateNowBtn": "Perbarui & Mulai Ulang",
     "updateDownloading": "Mengunduh pembaruan…",
     "updateVerifying": "Memverifikasi tanda tangan SHA-256…",
@@ -2031,7 +2059,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "Versi",
     "modelsTitle": "Model Potong Latar Offline (Opsional)",
     "modelsBadge": "Non-Generatif · Lokal",
-    "modelsDesc": "Model segmentasi ONNX opsional untuk potong latar sekali klik. Diunduh lokal sesuai kebutuhan dengan verifikasi SHA-256 tanpa unggah gambar.",
+    "modelsDesc": "Model potong latar lokal opsional sesuai kebutuhan. Semua diproses lokal tanpa unggah gambar.",
     "modelFastName": "Potong Cepat (U2-Netp)",
     "modelQualityName": "Potong Presisi Tinggi (Silueta)",
     "modelDownloadBtn": "Unduh",
@@ -2042,7 +2070,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "Ruang Kerja",
     "segAssets": "Aset",
     "segModels": "Model Potong",
-    "segICC": "Profil ICC"
+    "segICC": "Profil ICC",
+    "modelFastDesc": "Hapus latar cepat untuk harian",
+    "modelQualityDesc": "Tepi lebih halus untuk potret & produk"
   },
   "tr": {
     "navOverview": "Genel Bakış",
@@ -2146,7 +2176,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "Güncellemeler denetleniyor…",
     "upToDate": "Güncelsiniz (v{version}).",
     "updateAvailableTitle": "Güncelleme mevcut",
-    "updateAvailableDesc": "Tek tıkla indirin, SHA-256 sağlama toplamını doğrulayın ve otomatik olarak yeniden başlatın.",
+    "updateAvailableDesc": "Tek tıkla otomatik indirip yeniden başlatın.",
     "updateNowBtn": "Güncelle ve Yeniden Başlat",
     "updateDownloading": "Güncelleme indiriliyor…",
     "updateVerifying": "SHA-256 imzası doğrulanıyor…",
@@ -2155,7 +2185,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "Sürüm",
     "modelsTitle": "Çevrimdışı Dekupe Modelleri (İsteğe Bağlı)",
     "modelsBadge": "Üretken Değil · Yerel",
-    "modelsDesc": "Tek tıkla dekupe için isteğe bağlı ONNX segmentasyon modelleri. SHA-256 doğrulamalı yerel indirme — görsel yüklenmez.",
+    "modelsDesc": "İsteğe bağlı indirilen yerel dekupe modelleri. Her şey cihazınızda çalışır, görsel yüklenmez.",
     "modelFastName": "Hızlı Dekupe (U2-Netp)",
     "modelQualityName": "Yüksek Hassasiyetli Dekupe (Silueta)",
     "modelDownloadBtn": "İndir",
@@ -2166,7 +2196,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "Çalışma Alanı",
     "segAssets": "Varlıklar",
     "segModels": "Modeller",
-    "segICC": "ICC Profilleri"
+    "segICC": "ICC Profilleri",
+    "modelFastDesc": "Günlük hızlı arka plan kaldırma",
+    "modelQualityDesc": "Portre ve ürünler için daha ince kenarlar"
   },
   "pl": {
     "navOverview": "Przegląd",
@@ -2270,7 +2302,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "Sprawdzanie aktualizacji…",
     "upToDate": "Masz najnowszą wersję (v{version}).",
     "updateAvailableTitle": "Dostępna aktualizacja",
-    "updateAvailableDesc": "Pobierz, zweryfikuj sumę kontrolną SHA-256 i uruchom ponownie automatycznie jednym kliknięciem.",
+    "updateAvailableDesc": "Pobierz i uruchom ponownie jednym kliknięciem.",
     "updateNowBtn": "Zaktualizuj i uruchom ponownie",
     "updateDownloading": "Pobieranie aktualizacji…",
     "updateVerifying": "Weryfikowanie podpisu SHA-256…",
@@ -2279,7 +2311,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "Wersja",
     "modelsTitle": "Modele wycinania offline (opcjonalne)",
     "modelsBadge": "Niegeneratywne · Lokalne",
-    "modelsDesc": "Opcjonalne modele segmentacji ONNX do wycinania jednym kliknięciem. Pobierane lokalnie z weryfikacją SHA-256 — zero wysyłania obrazów.",
+    "modelsDesc": "Opcjonalne lokalne modele wycinania na żądanie. Wszystko działa lokalnie — zero wysyłania zdjęć.",
     "modelFastName": "Szybkie wycinanie (U2-Netp)",
     "modelQualityName": "Precyzyjne wycinanie (Silueta)",
     "modelDownloadBtn": "Pobierz",
@@ -2290,7 +2322,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "Przestrzenie",
     "segAssets": "Zasoby",
     "segModels": "Modele",
-    "segICC": "Profile ICC"
+    "segICC": "Profile ICC",
+    "modelFastDesc": "Szybkie usuwanie tła na co dzień",
+    "modelQualityDesc": "Dokładniejsze krawędzie dla portretów i produktów"
   },
   "nl": {
     "navOverview": "Overzicht",
@@ -2394,7 +2428,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "Controleren op updates…",
     "upToDate": "Je bent up-to-date (v{version}).",
     "updateAvailableTitle": "Update beschikbaar",
-    "updateAvailableDesc": "Download, verifieer de SHA-256-controlesom en herstart automatisch met één klik.",
+    "updateAvailableDesc": "Download en herstart automatisch met één klik.",
     "updateNowBtn": "Bijwerken en herstarten",
     "updateDownloading": "Update downloaden…",
     "updateVerifying": "SHA-256-handtekening verifiëren…",
@@ -2403,7 +2437,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "Versie",
     "modelsTitle": "Offline uitsnijmodellen (optioneel)",
     "modelsBadge": "Niet-generatief · Lokaal",
-    "modelsDesc": "Optionele ONNX-segmentatiemodellen voor uitsnijden met één klik. Lokaal gedownload met SHA-256-controle — geen afbeeldingen geüpload.",
+    "modelsDesc": "Optionele lokale uitsnijmodellen op aanvraag. Alles draait lokaal zonder afbeeldingen te uploaden.",
     "modelFastName": "Snel uitsnijden (U2-Netp)",
     "modelQualityName": "Nauwkeurig uitsnijden (Silueta)",
     "modelDownloadBtn": "Downloaden",
@@ -2414,7 +2448,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "Werkmappen",
     "segAssets": "Assets",
     "segModels": "Modellen",
-    "segICC": "ICC-profielen"
+    "segICC": "ICC-profielen",
+    "modelFastDesc": "Snel achtergronden verwijderen",
+    "modelQualityDesc": "Fijnere randen voor portretten & producten"
   },
   "uk": {
     "navOverview": "Огляд",
@@ -2518,7 +2554,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "Перевірка оновлень…",
     "upToDate": "У вас остання версія (v{version}).",
     "updateAvailableTitle": "Доступне оновлення",
-    "updateAvailableDesc": "Завантажте, перевірте контрольну суму SHA-256 і автоматично перезапустіть в один клік.",
+    "updateAvailableDesc": "Автоматичне завантаження та перезапуск в один клік.",
     "updateNowBtn": "Оновити й перезапустити",
     "updateDownloading": "Завантаження оновлення…",
     "updateVerifying": "Перевірка підпису SHA-256…",
@@ -2527,7 +2563,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "Версія",
     "modelsTitle": "Офлайн-моделі вирізання (опційно)",
     "modelsBadge": "Не генеративні · Локально",
-    "modelsDesc": "Опційні ONNX-моделі сегментації для вирізання в один клік. Локальне завантаження з перевіркою SHA-256 без передавання зображень.",
+    "modelsDesc": "Опційні локальні моделі вирізання за потреби. Усе працює локально без передавання зображень.",
     "modelFastName": "Швидке вирізання (U2-Netp)",
     "modelQualityName": "Точне вирізання (Silueta)",
     "modelDownloadBtn": "Завантажити",
@@ -2538,7 +2574,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "Проєкти",
     "segAssets": "Ресурси",
     "segModels": "Моделі",
-    "segICC": "ICC-профілі"
+    "segICC": "ICC-профілі",
+    "modelFastDesc": "Швидке видалення фону щодня",
+    "modelQualityDesc": "Точні краї для портретів і товарів"
   },
   "cs": {
     "navOverview": "Přehled",
@@ -2642,7 +2680,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "Kontrolují se aktualizace…",
     "upToDate": "Máte nejnovější verzi (v{version}).",
     "updateAvailableTitle": "Je dostupná aktualizace",
-    "updateAvailableDesc": "Stáhněte, ověřte kontrolní součet SHA-256 a automaticky restartujte jedním kliknutím.",
+    "updateAvailableDesc": "Stáhněte a automaticky restartujte jedním kliknutím.",
     "updateNowBtn": "Aktualizovat a restartovat",
     "updateDownloading": "Stahování aktualizace…",
     "updateVerifying": "Ověřování podpisu SHA-256…",
@@ -2651,7 +2689,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "Verze",
     "modelsTitle": "Offline modely ořezu (volitelné)",
     "modelsBadge": "Negenerativní · Lokální",
-    "modelsDesc": "Volitelné ONNX segmentační modely pro ořez jedním kliknutím. Stažení na vyžádání s ověřením SHA-256 — žádné nahrávání obrázků.",
+    "modelsDesc": "Volitelné lokální modely ořezu na vyžádání. Vše běží lokálně bez nahrávání obrázků.",
     "modelFastName": "Rychlý ořez (U2-Netp)",
     "modelQualityName": "Přesný ořez (Silueta)",
     "modelDownloadBtn": "Stáhnout",
@@ -2662,7 +2700,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "Pracovní složky",
     "segAssets": "Podklady",
     "segModels": "Modely",
-    "segICC": "ICC profily"
+    "segICC": "ICC profily",
+    "modelFastDesc": "Rychlé každodenní odstranění pozadí",
+    "modelQualityDesc": "Jemnější hrany pro portréty a produkty"
   },
   "sv": {
     "navOverview": "Översikt",
@@ -2766,7 +2806,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "Söker efter uppdateringar…",
     "upToDate": "Du har den senaste versionen (v{version}).",
     "updateAvailableTitle": "Uppdatering tillgänglig",
-    "updateAvailableDesc": "Ladda ned, verifiera SHA-256-kontrollsumman och starta om automatiskt med ett klick.",
+    "updateAvailableDesc": "Hämta och starta om automatiskt med ett klick.",
     "updateNowBtn": "Uppdatera och starta om",
     "updateDownloading": "Laddar ned uppdatering…",
     "updateVerifying": "Verifierar SHA-256-signatur…",
@@ -2775,7 +2815,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "Version",
     "modelsTitle": "Offline-friläggningsmodeller (valfritt)",
     "modelsBadge": "Icke-generativ · Lokalt",
-    "modelsDesc": "Valfria ONNX-segmenteringsmodeller för friläggning med ett klick. Hämtas lokalt med SHA-256-verifiering — inga bilder laddas upp.",
+    "modelsDesc": "Valfria lokala friläggningsmodeller vid behov. Allt körs lokalt utan uppladdning av bilder.",
     "modelFastName": "Snabb friläggning (U2-Netp)",
     "modelQualityName": "Högprecisionsfriläggning (Silueta)",
     "modelDownloadBtn": "Hämta",
@@ -2786,7 +2826,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "Arbetsytor",
     "segAssets": "Resurser",
     "segModels": "Modeller",
-    "segICC": "ICC-profiler"
+    "segICC": "ICC-profiler",
+    "modelFastDesc": "Snabb bakgrundsborttagning i vardagen",
+    "modelQualityDesc": "Finare kanter för porträtt och produkter"
   },
   "ro": {
     "navOverview": "Prezentare generală",
@@ -2890,7 +2932,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "Se verifică actualizările…",
     "upToDate": "Aveți cea mai recentă versiune (v{version}).",
     "updateAvailableTitle": "Actualizare disponibilă",
-    "updateAvailableDesc": "Descărcați, verificați suma de control SHA-256 și reporniți automat cu un singur clic.",
+    "updateAvailableDesc": "Descarcă și repornește automat dintr-un clic.",
     "updateNowBtn": "Actualizează și repornește",
     "updateDownloading": "Se descarcă actualizarea…",
     "updateVerifying": "Se verifică semnătura SHA-256…",
@@ -2899,7 +2941,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "Versiune",
     "modelsTitle": "Modele de decupare offline (opțional)",
     "modelsBadge": "Non-generativ · Local",
-    "modelsDesc": "Modele ONNX opționale de segmentare pentru decupare dintr-un clic. Descărcate local cu verificare SHA-256 — fără încărcarea imaginilor.",
+    "modelsDesc": "Modele locale opționale de decupare la cerere. Totul rulează local, fără încărcarea imaginilor.",
     "modelFastName": "Decupare rapidă (U2-Netp)",
     "modelQualityName": "Decupare de precizie (Silueta)",
     "modelDownloadBtn": "Descarcă",
@@ -2910,7 +2952,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "Spații",
     "segAssets": "Resurse",
     "segModels": "Modele",
-    "segICC": "Profile ICC"
+    "segICC": "Profile ICC",
+    "modelFastDesc": "Eliminare rapidă a fundalului",
+    "modelQualityDesc": "Margini fine pentru portrete și produse"
   },
   "hu": {
     "navOverview": "Áttekintés",
@@ -3014,7 +3058,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "Frissítések keresése…",
     "upToDate": "A legfrissebb verziót használja (v{version}).",
     "updateAvailableTitle": "Frissítés érhető el",
-    "updateAvailableDesc": "Töltse le, ellenőrizze a SHA-256 ellenőrzőösszeget, és indítsa újra automatikusan egy kattintással.",
+    "updateAvailableDesc": "Automatikus letöltés és újraindítás egy kattintással.",
     "updateNowBtn": "Frissítés és újraindítás",
     "updateDownloading": "Frissítés letöltése…",
     "updateVerifying": "SHA-256 aláírás ellenőrzése…",
@@ -3023,7 +3067,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "Verzió",
     "modelsTitle": "Offline körbevágási modellek (opcionális)",
     "modelsBadge": "Nem generatív · Helyi",
-    "modelsDesc": "Opcionális ONNX szegmentáló modellek egykattintásos körbevágáshoz. Helyi letöltés SHA-256 ellenőrzéssel — nulla képfeltöltés.",
+    "modelsDesc": "Opcionális helyi körbevágási modellek igény szerint. Minden helyben fut, képfeltöltés nélkül.",
     "modelFastName": "Gyors körbevágás (U2-Netp)",
     "modelQualityName": "Nagy pontosságú körbevágás (Silueta)",
     "modelDownloadBtn": "Letöltés",
@@ -3034,7 +3078,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "Munkaterületek",
     "segAssets": "Kellékek",
     "segModels": "Modellek",
-    "segICC": "ICC profilok"
+    "segICC": "ICC profilok",
+    "modelFastDesc": "Gyors mindennapi háttéreltávolítás",
+    "modelQualityDesc": "Finomabb szélek portrékhoz és termékekhez"
   },
   "el": {
     "navOverview": "Επισκόπηση",
@@ -3138,7 +3184,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "Έλεγχος για ενημερώσεις…",
     "upToDate": "Διαθέτετε την πιο πρόσφατη έκδοση (v{version}).",
     "updateAvailableTitle": "Διαθέσιμη ενημέρωση",
-    "updateAvailableDesc": "Κατεβάστε, επαληθεύστε το άθροισμα ελέγχου SHA-256 και επανεκκινήστε αυτόματα με ένα κλικ.",
+    "updateAvailableDesc": "Αυτόματη λήψη και επανεκκίνηση με ένα κλικ.",
     "updateNowBtn": "Ενημέρωση και επανεκκίνηση",
     "updateDownloading": "Λήψη ενημέρωσης…",
     "updateVerifying": "Επαλήθευση υπογραφής SHA-256…",
@@ -3147,7 +3193,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "Έκδοση",
     "modelsTitle": "Μοντέλα αποκοπής εκτός σύνδεσης (Προαιρετικό)",
     "modelsBadge": "Μη παραγωγικό · Τοπικό",
-    "modelsDesc": "Προαιρετικά μοντέλα κατάτμησης ONNX για αποκοπή με ένα κλικ. Τοπική λήψη με έλεγχο SHA-256 — καμία μεταφόρτωση εικόνων.",
+    "modelsDesc": "Προαιρετικά τοπικά μοντέλα αποκοπής κατ' απαίτηση. Όλα εκτελούνται τοπικά χωρίς μεταφόρτωση εικόνων.",
     "modelFastName": "Γρήγορη αποκοπή (U2-Netp)",
     "modelQualityName": "Αποκοπή υψηλής ακρίβειας (Silueta)",
     "modelDownloadBtn": "Λήψη",
@@ -3158,7 +3204,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "Χώροι",
     "segAssets": "Στοιχεία",
     "segModels": "Μοντέλα",
-    "segICC": "Προφίλ ICC"
+    "segICC": "Προφίλ ICC",
+    "modelFastDesc": "Γρήγορη καθημερινή αφαίρεση φόντου",
+    "modelQualityDesc": "Λεπτότερα άκρα για πορτρέτα και προϊόντα"
   },
   "he": {
     "navOverview": "סקירה כללית",
@@ -3262,7 +3310,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "בודק עדכונים…",
     "upToDate": "הגרסה שלך עדכנית (v{version}).",
     "updateAvailableTitle": "עדכון זמין",
-    "updateAvailableDesc": "הורדה, אימות סיכום ביקורת SHA-256 והפעלה מחדש אוטומטית בלחיצה אחת.",
+    "updateAvailableDesc": "הורדה והפעלה מחדש אוטומטית בלחיצה אחת.",
     "updateNowBtn": "עדכן והפעל מחדש",
     "updateDownloading": "מוריד עדכון…",
     "updateVerifying": "מאמת חתימת SHA-256…",
@@ -3271,7 +3319,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "גרסה",
     "modelsTitle": "מודלים לחיתוך לא מקוון (אופציונלי)",
     "modelsBadge": "לא גנרטיבי · מקומי",
-    "modelsDesc": "מודלי ONNX אופציונליים לחיתוך רקע בלחיצה אחת. הורדה מקומית לפי דרישה עם אימות SHA-256 — ללא העלאת תמונות.",
+    "modelsDesc": "מודלים מקומיים אופציונליים לחיתוך רקע לפי דרישה. הכול פועל מקומית ללא העלאת תמונות.",
     "modelFastName": "חיתוך מהיר (U2-Netp)",
     "modelQualityName": "חיתוך בדיוק גבוה (Silueta)",
     "modelDownloadBtn": "הורדה",
@@ -3282,7 +3330,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "סביבות עבודה",
     "segAssets": "נכסים",
     "segModels": "מודלים",
-    "segICC": "פרופילי ICC"
+    "segICC": "פרופילי ICC",
+    "modelFastDesc": "הסרת רקע מהירה לשימוש יומיומי",
+    "modelQualityDesc": "קצוות מדויקים לדיוקנאות ומוצרים"
   },
   "fa": {
     "navOverview": "نمای کلی",
@@ -3386,7 +3436,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "در حال بررسی به‌روزرسانی‌ها…",
     "upToDate": "نسخه شما به‌روز است (v{version}).",
     "updateAvailableTitle": "به‌روزرسانی در دسترس است",
-    "updateAvailableDesc": "دانلود، بررسی جمع کنترلی SHA-256 و راه‌اندازی مجدد خودکار با یک کلیک.",
+    "updateAvailableDesc": "دانلود و راه‌اندازی مجدد خودکار با یک کلیک.",
     "updateNowBtn": "به‌روزرسانی و راه‌اندازی مجدد",
     "updateDownloading": "در حال دانلود به‌روزرسانی…",
     "updateVerifying": "در حال بررسی امضای SHA-256…",
@@ -3395,7 +3445,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "نسخه",
     "modelsTitle": "مدل‌های برش آفلاین (اختیاری)",
     "modelsBadge": "غیرمولد · محلی",
-    "modelsDesc": "مدل‌های اختیاری ONNX برای جداسازی سوژه با یک کلیک. دانلود محلی با بررسی SHA-256 — بدون آپلود هیچ تصویری.",
+    "modelsDesc": "مدل‌های محلی اختیاری برای حذف پس‌زمینه. همه چیز روی دستگاه شما اجرا می‌شود و هیچ تصویری آپلود نمی‌شود.",
     "modelFastName": "برش سریع (U2-Netp)",
     "modelQualityName": "برش با دقت بالا (Silueta)",
     "modelDownloadBtn": "دانلود",
@@ -3406,7 +3456,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "فضاهای کاری",
     "segAssets": "دارایی‌ها",
     "segModels": "مدل‌ها",
-    "segICC": "پروفایل‌های ICC"
+    "segICC": "پروفایل‌های ICC",
+    "modelFastDesc": "حذف سریع پس‌زمینه برای کارهای روزمره",
+    "modelQualityDesc": "لبه‌های دقیق‌تر برای پرتره و محصولات"
   },
   "hi": {
     "navOverview": "अवलोकन",
@@ -3510,7 +3562,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "अपडेट की जांच हो रही है…",
     "upToDate": "आप नवीनतम संस्करण पर हैं (v{version}).",
     "updateAvailableTitle": "नया अपडेट उपलब्ध है",
-    "updateAvailableDesc": "एक क्लिक में डाउनलोड करें, SHA-256 चेकसम सत्यापित करें और स्वचालित रूप से पुनरारंभ करें।",
+    "updateAvailableDesc": "एक क्लिक में स्वचालित रूप से डाउनलोड करें और पुनः आरंभ करें।",
     "updateNowBtn": "अपडेट करें और पुनरारंभ करें",
     "updateDownloading": "अपडेट डाउनलोड हो रहा है…",
     "updateVerifying": "SHA-256 हस्ताक्षर सत्यापित हो रहा है…",
@@ -3519,7 +3571,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "संस्करण",
     "modelsTitle": "ऑफ़लाइन कटआउट मॉडल (वैकल्पिक)",
     "modelsBadge": "गैर-जनरेटिव · लोकल",
-    "modelsDesc": "एक-क्लिक कटआउट के लिए वैकल्पिक ONNX सेगमेंटेशन मॉडल। SHA-256 सत्यापन के साथ लोकल डाउनलोड — कोई छवि अपलोड नहीं होती।",
+    "modelsDesc": "आवश्यकतानुसार डाउनलोड किए जाने वाले वैकल्पिक लोकल कटआउट मॉडल। सब कुछ लोकल चलता है, कोई छवि अपलोड नहीं होती।",
     "modelFastName": "तेज़ कटआउट (U2-Netp)",
     "modelQualityName": "उच्च-सटीकता कटआउट (Silueta)",
     "modelDownloadBtn": "डाउनलोड",
@@ -3530,7 +3582,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "वर्कस्पेस",
     "segAssets": "एसेट्स",
     "segModels": "कटआउट मॉडल",
-    "segICC": "ICC प्रोफ़ाइल"
+    "segICC": "ICC प्रोफ़ाइल",
+    "modelFastDesc": "रोज़मर्रा के लिए तेज़ बैकग्राउंड हटाना",
+    "modelQualityDesc": "पोर्ट्रेट और उत्पादों के लिए बारीक किनारे"
   },
   "bn": {
     "navOverview": "সংক্ষিপ্তসার",
@@ -3634,7 +3688,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "আপডেট পরীক্ষা করা হচ্ছে…",
     "upToDate": "আপনি সর্বশেষ সংস্করণে আছেন (v{version})।",
     "updateAvailableTitle": "নতুন আপডেট উপলব্ধ",
-    "updateAvailableDesc": "এক ক্লিকে ডাউনলোড করুন, SHA-256 চেকসাম যাচাই করুন এবং স্বয়ংক্রিয়ভাবে পুনরায় চালু করুন।",
+    "updateAvailableDesc": "এক ক্লিকে স্বয়ংক্রিয়ভাবে ডাউনলোড ও রিস্টার্ট করুন।",
     "updateNowBtn": "আপডেট ও রিস্টার্ট করুন",
     "updateDownloading": "আপডেট ডাউনলোড হচ্ছে…",
     "updateVerifying": "SHA-256 স্বাক্ষর যাচাই করা হচ্ছে…",
@@ -3643,7 +3697,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "সংস্করণ",
     "modelsTitle": "অফলাইন কাটআউট মডেল (ঐচ্ছিক)",
     "modelsBadge": "নন-জেনারেটিভ · লোকাল",
-    "modelsDesc": "এক-ক্লিক কাটআউটের জন্য ঐচ্ছিক ONNX সেগমেন্টেশন মডেল। SHA-256 যাচাইসহ লোকাল ডাউনলোড — কোনো ছবি আপলোড হয় না।",
+    "modelsDesc": "প্রয়োজন অনুযায়ী লোকাল কাটআউট মডেল ডাউনলোড করুন। সবকিছু লোকাল চলে, কোনো ছবি আপলোড হয় না।",
     "modelFastName": "দ্রুত কাটআউট (U2-Netp)",
     "modelQualityName": "উচ্চ-নির্ভুল কাটআউট (Silueta)",
     "modelDownloadBtn": "ডাউনলোড",
@@ -3654,7 +3708,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "ওয়ার্কস্পেস",
     "segAssets": "অ্যাসেট",
     "segModels": "কাটআউট মডেল",
-    "segICC": "ICC প্রোফাইল"
+    "segICC": "ICC প্রোফাইল",
+    "modelFastDesc": "দৈনন্দিন দ্রুত ব্যাকগ্রাউন্ড অপসারণ",
+    "modelQualityDesc": "পোর্ট্রেট ও পণ্যের জন্য সূক্ষ্ম প্রান্ত"
   },
   "ms": {
     "navOverview": "Gambaran Keseluruhan",
@@ -3758,7 +3814,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "Menyemak kemas kini…",
     "upToDate": "Anda menggunakan versi terkini (v{version}).",
     "updateAvailableTitle": "Kemas kini tersedia",
-    "updateAvailableDesc": "Muat turun, sahkan hasil tambah semak SHA-256 dan mula semula secara automatik dengan satu klik.",
+    "updateAvailableDesc": "Muat turun dan mulakan semula secara automatik dengan satu klik.",
     "updateNowBtn": "Kemas Kini & Mula Semula",
     "updateDownloading": "Memuat turun kemas kini…",
     "updateVerifying": "Mengesahkan tandatangan SHA-256…",
@@ -3767,7 +3823,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "Versi",
     "modelsTitle": "Model Potongan Luar Talian (Pilihan)",
     "modelsBadge": "Bukan Generatif · Tempatan",
-    "modelsDesc": "Model segmentasi ONNX pilihan untuk potongan satu klik. Dimuat turun secara tempatan dengan pengesahan SHA-256 — tiada muat naik imej.",
+    "modelsDesc": "Model potongan tempatan pilihan mengikut keperluan. Semuanya berjalan secara tempatan tanpa muat naik imej.",
     "modelFastName": "Potongan Pantas (U2-Netp)",
     "modelQualityName": "Potongan Ketepatan Tinggi (Silueta)",
     "modelDownloadBtn": "Muat Turun",
@@ -3778,7 +3834,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "Ruang Kerja",
     "segAssets": "Aset",
     "segModels": "Model",
-    "segICC": "Profil ICC"
+    "segICC": "Profil ICC",
+    "modelFastDesc": "Penyingkiran latar belakang pantas harian",
+    "modelQualityDesc": "Tepi lebih halus untuk potret & produk"
   },
   "da": {
     "navOverview": "Oversigt",
@@ -3882,7 +3940,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "Søger efter opdateringer…",
     "upToDate": "Du er opdateret (v{version}).",
     "updateAvailableTitle": "Opdatering tilgængelig",
-    "updateAvailableDesc": "Download, bekræft SHA-256-kontrolsum, og genstart automatisk med ét klik.",
+    "updateAvailableDesc": "Download og genstart automatisk med ét klik.",
     "updateNowBtn": "Opdater og genstart",
     "updateDownloading": "Downloader opdatering…",
     "updateVerifying": "Bekræfter SHA-256-signatur…",
@@ -3891,7 +3949,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "Version",
     "modelsTitle": "Offline fritlægningsmodeller (valgfrit)",
     "modelsBadge": "Ikke-generativ · Lokalt",
-    "modelsDesc": "Valgfrie ONNX-segmenteringsmodeller til fritlægning med ét klik. Hentes lokalt med SHA-256-verifikation — ingen billeder uploades.",
+    "modelsDesc": "Valgfrie lokale fritlægningsmodeller efter behov. Alt kører lokalt uden upload af billeder.",
     "modelFastName": "Hurtig fritlægning (U2-Netp)",
     "modelQualityName": "Præcis fritlægning (Silueta)",
     "modelDownloadBtn": "Download",
@@ -3902,7 +3960,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "Arbejdsmapper",
     "segAssets": "Ressourcer",
     "segModels": "Modeller",
-    "segICC": "ICC-profiler"
+    "segICC": "ICC-profiler",
+    "modelFastDesc": "Hurtig baggrundsfjernelse til daglig brug",
+    "modelQualityDesc": "Finere kanter til portrætter og produkter"
   },
   "fi": {
     "navOverview": "Yleiskatsaus",
@@ -4006,7 +4066,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "Tarkistetaan päivityksiä…",
     "upToDate": "Käytät uusinta versiota (v{version}).",
     "updateAvailableTitle": "Päivitys saatavilla",
-    "updateAvailableDesc": "Lataa, vahvista SHA-256-tarkistussumma ja käynnistä uudelleen automaattisesti yhdellä napsautuksella.",
+    "updateAvailableDesc": "Lataa ja käynnistä uudelleen yhdellä napsautuksella.",
     "updateNowBtn": "Päivitä ja käynnistä uudelleen",
     "updateDownloading": "Ladataan päivitystä…",
     "updateVerifying": "Vahvistetaan SHA-256-allekirjoitusta…",
@@ -4015,7 +4075,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "Versio",
     "modelsTitle": "Offline-syväysmallit (valinnainen)",
     "modelsBadge": "Ei-generatiivinen · Paikallinen",
-    "modelsDesc": "Valinnaiset ONNX-segmentointimallit yhden napsautuksen syväykseen. Ladataan paikallisesti SHA-256-tarkistuksella — kuvia ei lähetetä.",
+    "modelsDesc": "Valinnaiset paikalliset syväysmallit tarpeen mukaan. Kaikki toimii paikallisesti ilman kuvien lähettämistä.",
     "modelFastName": "Nopea syväys (U2-Netp)",
     "modelQualityName": "Tarkka syväys (Silueta)",
     "modelDownloadBtn": "Lataa",
@@ -4026,7 +4086,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "Työtilat",
     "segAssets": "Resurssit",
     "segModels": "Mallit",
-    "segICC": "ICC-profiilit"
+    "segICC": "ICC-profiilit",
+    "modelFastDesc": "Nopea taustan poisto arkeen",
+    "modelQualityDesc": "Tarkemmat reunat muotokuville ja tuotteille"
   },
   "nb": {
     "navOverview": "Oversikt",
@@ -4130,7 +4192,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "Ser etter oppdateringer…",
     "upToDate": "Du har nyeste versjon (v{version}).",
     "updateAvailableTitle": "Oppdatering tilgjengelig",
-    "updateAvailableDesc": "Last ned, bekreft SHA-256-sjekksum og start på nytt automatisk med ett klikk.",
+    "updateAvailableDesc": "Last ned og start på nytt automatisk med ett klikk.",
     "updateNowBtn": "Oppdater og start på nytt",
     "updateDownloading": "Laster ned oppdatering…",
     "updateVerifying": "Bekrefter SHA-256-signatur…",
@@ -4139,7 +4201,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "Versjon",
     "modelsTitle": "Frakoblede utklippsmodeller (valgfritt)",
     "modelsBadge": "Ikke-generativ · Lokalt",
-    "modelsDesc": "Valgfrie ONNX-segmenteringsmodeller for utklipp med ett klikk. Lastes ned lokalt med SHA-256-verifisering — ingen bilder lastes opp.",
+    "modelsDesc": "Valgfrie lokale utklippsmodeller ved behov. Alt kjører lokalt uten opplasting av bilder.",
     "modelFastName": "Raskt utklipp (U2-Netp)",
     "modelQualityName": "Presist utklipp (Silueta)",
     "modelDownloadBtn": "Last ned",
@@ -4150,7 +4212,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "Arbeidsområder",
     "segAssets": "Ressurser",
     "segModels": "Modeller",
-    "segICC": "ICC-profiler"
+    "segICC": "ICC-profiler",
+    "modelFastDesc": "Rask bakgrunnsfjerning til daglig bruk",
+    "modelQualityDesc": "Finere kanter for portretter og produkter"
   },
   "sk": {
     "navOverview": "Prehľad",
@@ -4254,7 +4318,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "Kontrolujú sa aktualizácie…",
     "upToDate": "Máte najnovšiu verziu (v{version}).",
     "updateAvailableTitle": "Je dostupná aktualizácia",
-    "updateAvailableDesc": "Stiahnite, overte kontrolný súčet SHA-256 a automaticky reštartujte jedným kliknutím.",
+    "updateAvailableDesc": "Stiahnite a automaticky reštartujte jedným kliknutím.",
     "updateNowBtn": "Aktualizovať a reštartovať",
     "updateDownloading": "Sťahuje sa aktualizácia…",
     "updateVerifying": "Overuje sa podpis SHA-256…",
@@ -4263,7 +4327,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "Verzia",
     "modelsTitle": "Offline modely orezania (voliteľné)",
     "modelsBadge": "Negeneratívne · Lokálne",
-    "modelsDesc": "Voliteľné ONNX segmentačné modely na orezanie jedným kliknutím. Lokálne stiahnutie s overením SHA-256 — bez nahrávania obrázkov.",
+    "modelsDesc": "Voliteľné lokálne modely orezania podľa potreby. Všetko beží lokálne bez nahrávania obrázkov.",
     "modelFastName": "Rýchle orezanie (U2-Netp)",
     "modelQualityName": "Presné orezanie (Silueta)",
     "modelDownloadBtn": "Stiahnuť",
@@ -4274,7 +4338,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "Pracovné priečinky",
     "segAssets": "Podklady",
     "segModels": "Modely",
-    "segICC": "ICC profily"
+    "segICC": "ICC profily",
+    "modelFastDesc": "Rýchle každodenné odstránenie pozadia",
+    "modelQualityDesc": "Jemnejšie hrany pre portréty a produkty"
   },
   "bg": {
     "navOverview": "Преглед",
@@ -4378,7 +4444,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "Проверка за актуализации…",
     "upToDate": "Използвате най-новата версия (v{version}).",
     "updateAvailableTitle": "Налична е актуализация",
-    "updateAvailableDesc": "Изтеглете, проверете контролната сума SHA-256 и рестартирайте автоматично с едно щракване.",
+    "updateAvailableDesc": "Автоматично изтегляне и рестартиране с едно кликване.",
     "updateNowBtn": "Актуализиране и рестартиране",
     "updateDownloading": "Изтегляне на актуализацията…",
     "updateVerifying": "Проверка на подписа SHA-256…",
@@ -4387,7 +4453,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "Версия",
     "modelsTitle": "Офлайн модели за изрязване (по избор)",
     "modelsBadge": "Негенеративен · Локално",
-    "modelsDesc": "Опционални ONNX модели за сегментация с едно кликване. Локално изтегляне с SHA-256 проверка — без качване на изображения.",
+    "modelsDesc": "Опционални локални модели за изрязване при нужда. Всичко работи локално без качване на изображения.",
     "modelFastName": "Бързо изрязване (U2-Netp)",
     "modelQualityName": "Прецизно изрязване (Silueta)",
     "modelDownloadBtn": "Изтегли",
@@ -4398,7 +4464,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "Проекти",
     "segAssets": "Ресурси",
     "segModels": "Модели",
-    "segICC": "ICC профили"
+    "segICC": "ICC профили",
+    "modelFastDesc": "Бързо ежедневно премахване на фона",
+    "modelQualityDesc": "По-фини краища за портрети и продукти"
   },
   "hr": {
     "navOverview": "Pregled",
@@ -4502,7 +4570,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "Provjera ažuriranja…",
     "upToDate": "Imate najnoviju verziju (v{version}).",
     "updateAvailableTitle": "Dostupno je ažuriranje",
-    "updateAvailableDesc": "Preuzmite, provjerite SHA-256 kontrolni zbroj i automatski ponovno pokrenite jednim klikom.",
+    "updateAvailableDesc": "Preuzmite i automatski ponovno pokrenite jednim klikom.",
     "updateNowBtn": "Ažuriraj i ponovno pokreni",
     "updateDownloading": "Preuzimanje ažuriranja…",
     "updateVerifying": "Provjera SHA-256 potpisa…",
@@ -4511,7 +4579,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "Verzija",
     "modelsTitle": "Izvanmrežni modeli izrezivanja (neobavezno)",
     "modelsBadge": "Negenerativno · Lokalno",
-    "modelsDesc": "Neobavezni ONNX modeli segmentacije za izrezivanje jednim klikom. Lokalno preuzimanje uz SHA-256 provjeru — bez učitavanja slika.",
+    "modelsDesc": "Neobavezni lokalni modeli za izrezivanje po potrebi. Sve radi lokalno bez učitavanja slika.",
     "modelFastName": "Brzo izrezivanje (U2-Netp)",
     "modelQualityName": "Precizno izrezivanje (Silueta)",
     "modelDownloadBtn": "Preuzmi",
@@ -4522,7 +4590,9 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "Radne mape",
     "segAssets": "Resursi",
     "segModels": "Modeli",
-    "segICC": "ICC profili"
+    "segICC": "ICC profili",
+    "modelFastDesc": "Brzo svakodnevno uklanjanje pozadine",
+    "modelQualityDesc": "Finiji rubovi za portrete i proizvode"
   },
   "ca": {
     "navOverview": "Resum",
@@ -4626,7 +4696,7 @@ window.PHOTODEW_MESSAGES = {
     "checkingUpdate": "Comprovant actualitzacions…",
     "upToDate": "Tens la darrera versió (v{version}).",
     "updateAvailableTitle": "Actualització disponible",
-    "updateAvailableDesc": "Baixa, verifica la suma de comprovació SHA-256 i reinicia automàticament en un clic.",
+    "updateAvailableDesc": "Descarrega i reinicia automàticament amb un clic.",
     "updateNowBtn": "Actualitza i reinicia",
     "updateDownloading": "Baixant l'actualització…",
     "updateVerifying": "Verificant la signatura SHA-256…",
@@ -4635,7 +4705,7 @@ window.PHOTODEW_MESSAGES = {
     "versionLabel": "Versió",
     "modelsTitle": "Models de retall fora de línia (opcional)",
     "modelsBadge": "No generatiu · Local",
-    "modelsDesc": "Models ONNX opcionals de segmentació per a retall en un clic. Descàrrega local amb verificació SHA-256 i zero pujades.",
+    "modelsDesc": "Models locals opcionals de retall sota demanda. Tot s'executa localment sense pujar imatges.",
     "modelFastName": "Retall ràpid (U2-Netp)",
     "modelQualityName": "Retall d'alta precisió (Silueta)",
     "modelDownloadBtn": "Descarrega",
@@ -4646,6 +4716,8 @@ window.PHOTODEW_MESSAGES = {
     "segWorkspaces": "Espais",
     "segAssets": "Recursos",
     "segModels": "Models",
-    "segICC": "Perfils ICC"
+    "segICC": "Perfils ICC",
+    "modelFastDesc": "Eliminació ràpida de fons per al dia a dia",
+    "modelQualityDesc": "Vores més fines per a retrats i productes"
   }
 };

@@ -309,7 +309,7 @@ async function loadStatus() {
     const data = await res.json();
     currentToken = data.token || '';
     currentAgentVersion = data.agentVersion || currentAgentVersion;
-    document.getElementById('agent-version').textContent = `v${data.agentVersion} · MIT`;
+    document.getElementById('agent-version').textContent = `v${data.agentVersion}`;
     renderUpdateCard(latestUpdateStatus);
     document.getElementById('stat-endpoint').textContent = data.endpoint;
     document.getElementById('stat-fonts').textContent = String(data.fontCount);
@@ -1561,10 +1561,7 @@ function renderModels(list = []) {
     const sizeBadge = document.createElement('span');
     sizeBadge.className = 'pd-badge pd-badge--neutral pd-mono';
     sizeBadge.textContent = formatMB(m.bytes);
-    const licBadge = document.createElement('span');
-    licBadge.className = 'pd-badge pd-badge--neutral';
-    licBadge.textContent = m.license || 'Apache-2.0';
-    titleRow.append(nameEl, sizeBadge, licBadge);
+    titleRow.append(nameEl, sizeBadge);
     if (m.installed) {
       const readyBadge = document.createElement('span');
       readyBadge.className = 'pd-badge pd-badge--success';
@@ -1573,8 +1570,8 @@ function renderModels(list = []) {
     }
 
     const meta = document.createElement('span');
-    meta.className = 'pd-muted pd-mono';
-    meta.textContent = `${m.file} · ${m.input?.width || 320}×${m.input?.height || 320} · SHA-256`;
+    meta.className = 'pd-muted';
+    meta.textContent = m.tier === 'quality' ? t('modelQualityDesc') : t('modelFastDesc');
     info.append(titleRow, meta);
 
     const actions = document.createElement('div');
