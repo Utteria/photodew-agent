@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version: '1.24'
       - name: Go race unit tests
         run: go test -race -v ./internal/server/... ./internal/fonts/... ./internal/i18n/... ./internal/catalog/... ./internal/updater/... ./internal/icc/... ./internal/assets/... ./internal/workspace/... ./internal/models/...
       - name: Install GTK / WebKit2GTK for native binary build
@@ -49,7 +49,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version: '1.24'
       - name: Build macOS .app and .dmg (${{ matrix.goarch }})
         env:
           CGO_ENABLED: '1'
@@ -177,7 +177,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version: '1.24'
       - name: Build Windows binary & installer (${{ matrix.goarch }})
         shell: pwsh
         env:
@@ -235,7 +235,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version: '1.24'
       - name: Install GTK / WebKit2GTK dependencies
         run: |
           sudo apt-get update

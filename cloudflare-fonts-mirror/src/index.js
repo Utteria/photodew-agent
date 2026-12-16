@@ -493,6 +493,56 @@ async function handleModelDownload(request, env, filename) {
   });
 }
 
+async function handleRuntimeDownload(request, env, version, filename) {
+  if (!/^v1\.\d+\.\d+$/.test(version)) return respond('Invalid runtime version', 400);
+  if (!/^onnxruntime-(osx|linux|win)-[a-z0-9_]+-1\.\d+\.\d+\.(tgz|zip)$/.test(filename)) {
+    return respond('Invalid runtime archive', 400);
+  }
+  const r2Key = `runtime/${version}/${filename}`;
+  const ct = filename.endsWith('.zip') ? 'application/zip' : 'application/gzip';
+
+  if (request.method === 'HEAD') {
+    const head = await env.FONTS_BUCKET.head(r2Key);
+    if (head) {
+      return respond(null, 200, {
+        'Content-Type': ct,
+        'Content-Length': String(head.size),
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'X-Cache': 'HIT',
+      });
+    }
+  } else {
+    const cached = await env.FONTS_BUCKET.get(r2Key);
+    if (cached) {
+      return respond(cached.body, 200, {
+        'Content-Type': ct,
+        'Content-Length': String(cached.size),
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'X-Cache': 'HIT',
+      });
+    }
+  }
+
+  const upstream = `https://github.com/microsoft/onnxruntime/releases/download/${version}/${filename}`;
+  const upRes = await fetch(upstream, {
+    headers: { 'User-Agent': 'PhotoDew-R2-Mirror/1.0' },
+  });
+  if (!upRes.ok) return respond('Upstream runtime download failed', upRes.status === 404 ? 404 : 502);
+  const buf = await upRes.arrayBuffer();
+
+  await env.FONTS_BUCKET.put(r2Key, buf, {
+    httpMetadata: { contentType: ct, cacheControl: 'public, max-age=31536000, immutable' },
+    customMetadata: { version, filename },
+  });
+
+  return respond(request.method === 'HEAD' ? null : buf, 200, {
+    'Content-Type': ct,
+    'Content-Length': String(buf.byteLength),
+    'Cache-Control': 'public, max-age=31536000, immutable',
+    'X-Cache': 'MISS',
+  });
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') {
@@ -506,7 +556,7 @@ export default {
     const path = url.pathname;
 
     if (path === '/' || path === '/health') {
-      return respond(JSON.stringify({ ok: true, service: 'photodew-cdn-mirror', version: 3 }), 200, {
+      return respond(JSON.stringify({ ok: true, service: 'photodew-cdn-mirror', version: 4 }), 200, {
         'Content-Type': 'application/json; charset=utf-8',
       });
     }
@@ -530,6 +580,11 @@ export default {
     const modelMatch = path.match(/^\/models\/([^/]+)$/);
     if (modelMatch) {
       return handleModelDownload(request, env, modelMatch[1]);
+    }
+
+    const runtimeMatch = path.match(/^\/runtime\/([^/]+)\/([^/]+)$/);
+    if (runtimeMatch) {
+      return handleRuntimeDownload(request, env, runtimeMatch[1], runtimeMatch[2]);
     }
 
     if (path === '/catalog.json') {

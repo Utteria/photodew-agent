@@ -51,10 +51,11 @@ type JobError struct {
 // Job matches photoia's AgentJob contract (apps/v2/src/host/agent-client.ts).
 type Job struct {
 	ID       string    `json:"id"`
-	Kind     string    `json:"kind"`  // "model.download"
+	Kind     string    `json:"kind"`  // "model.download" | "model.infer"
 	State    string    `json:"state"` // queued | running | completed | failed | cancelled
 	Progress float64   `json:"progress"`
 	Error    *JobError `json:"error,omitempty"`
+	Result   any       `json:"result,omitempty"`
 	ModelID  string    `json:"modelId,omitempty"`
 }
 
@@ -96,15 +97,18 @@ type activeDownload struct {
 }
 
 type Manager struct {
-	mu      sync.RWMutex
-	dir     string
-	baseURL string
-	specs   []catalogSpec
-	byID    map[string]catalogSpec
-	client  *http.Client
-	jobs    map[string]*Job
-	active  map[string]*activeDownload
-	lastErr map[string]string
+	mu          sync.RWMutex
+	dir         string
+	baseURL     string
+	specs       []catalogSpec
+	byID        map[string]catalogSpec
+	client      *http.Client
+	jobs        map[string]*Job
+	active      map[string]*activeDownload
+	inferCancel map[string]context.CancelFunc
+	lastErr     map[string]string
+	onJobUpdate func(Job)
+	Artifacts   *ArtifactStore
 }
 
 func defaultModelsDir() string {
@@ -126,14 +130,31 @@ func NewManager(dir string) *Manager {
 		byID[s.ID] = s
 	}
 	return &Manager{
-		dir:     dir,
-		baseURL: DefaultBaseURL,
-		specs:   specs,
-		byID:    byID,
-		client:  &http.Client{Timeout: 10 * time.Minute},
-		jobs:    make(map[string]*Job),
-		active:  make(map[string]*activeDownload),
-		lastErr: make(map[string]string),
+		dir:         dir,
+		baseURL:     DefaultBaseURL,
+		specs:       specs,
+		byID:        byID,
+		client:      &http.Client{Timeout: 10 * time.Minute},
+		jobs:        make(map[string]*Job),
+		active:      make(map[string]*activeDownload),
+		inferCancel: make(map[string]context.CancelFunc),
+		lastErr:     make(map[string]string),
+		Artifacts:   NewArtifactStore(),
+	}
+}
+
+func (m *Manager) SetOnJobUpdate(fn func(Job)) {
+	m.mu.Lock()
+	m.onJobUpdate = fn
+	m.mu.Unlock()
+}
+
+func (m *Manager) emitJob(j Job) {
+	m.mu.RLock()
+	fn := m.onJobUpdate
+	m.mu.RUnlock()
+	if fn != nil {
+		fn(j)
 	}
 }
 
@@ -285,6 +306,7 @@ func (m *Manager) runDownload(ctx context.Context, spec catalogSpec, jobID strin
 		fail("REQUEST_ERROR", err.Error())
 		return
 	}
+	req.Header.Set("User-Agent", "PhotoDew-Agent/0.7.0")
 	resp, err := m.client.Do(req)
 	if err != nil {
 		fail("NETWORK_ERROR", err.Error())
@@ -368,18 +390,23 @@ func (m *Manager) runDownload(ctx context.Context, spec catalogSpec, jobID strin
 	}
 
 	m.mu.Lock()
+	var cp Job
 	if j, ok := m.jobs[jobID]; ok {
 		j.State = "completed"
 		j.Progress = 1
+		cp = *j
 	}
 	if act, ok := m.active[spec.ID]; ok && act.jobID == jobID {
 		delete(m.active, spec.ID)
 	}
 	delete(m.lastErr, spec.ID)
 	m.mu.Unlock()
+	if cp.ID != "" {
+		m.emitJob(cp)
+	}
 }
 
-// CancelJob cancels an in-flight download job.
+// CancelJob cancels an in-flight download or inference job.
 func (m *Manager) CancelJob(jobID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -388,6 +415,10 @@ func (m *Manager) CancelJob(jobID string) bool {
 			act.cancel()
 			return true
 		}
+	}
+	if cancel, ok := m.inferCancel[jobID]; ok {
+		cancel()
+		return true
 	}
 	return false
 }

@@ -1,0 +1,562 @@
+// SPDX-License-Identifier: MIT
+package models
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"compress/gzip"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/amikos-tech/pure-onnx/ort"
+)
+
+const (
+	DefaultRuntimeBaseURL     = "https://downloads.photodew.com/runtime/"
+	FallbackRuntimeBaseURL    = "https://github.com/microsoft/onnxruntime/releases/download/"
+	OnnxRuntimeVersion        = "1.23.1"
+	maxRuntimeArchiveBytes    = 128 << 20
+)
+
+type InferResult struct {
+	ArtifactID string `json:"artifactId"`
+	Width      int    `json:"width"`
+	Height     int    `json:"height"`
+}
+
+var (
+	ortInitMu   sync.Mutex
+	ortReady    bool
+	ortLibPath  string
+)
+
+type ortPlatformSpec struct {
+	archiveName string
+	libPrefix   string
+	libExt      string
+	primaryLib  string
+}
+
+func platformSpecFor(goos, goarch string) (ortPlatformSpec, error) {
+	switch goos {
+	case "darwin":
+		switch goarch {
+		case "arm64":
+			return ortPlatformSpec{
+				archiveName: fmt.Sprintf("onnxruntime-osx-arm64-%s.tgz", OnnxRuntimeVersion),
+				libPrefix:   "libonnxruntime",
+				libExt:      ".dylib",
+				primaryLib:  "libonnxruntime.dylib",
+			}, nil
+		case "amd64":
+			return ortPlatformSpec{
+				archiveName: fmt.Sprintf("onnxruntime-osx-x86_64-%s.tgz", OnnxRuntimeVersion),
+				libPrefix:   "libonnxruntime",
+				libExt:      ".dylib",
+				primaryLib:  "libonnxruntime.dylib",
+			}, nil
+		}
+	case "windows":
+		switch goarch {
+		case "amd64":
+			return ortPlatformSpec{
+				archiveName: fmt.Sprintf("onnxruntime-win-x64-%s.zip", OnnxRuntimeVersion),
+				libPrefix:   "onnxruntime",
+				libExt:      ".dll",
+				primaryLib:  "onnxruntime.dll",
+			}, nil
+		case "arm64":
+			return ortPlatformSpec{
+				archiveName: fmt.Sprintf("onnxruntime-win-arm64-%s.zip", OnnxRuntimeVersion),
+				libPrefix:   "onnxruntime",
+				libExt:      ".dll",
+				primaryLib:  "onnxruntime.dll",
+			}, nil
+		}
+	case "linux":
+		switch goarch {
+		case "amd64":
+			return ortPlatformSpec{
+				archiveName: fmt.Sprintf("onnxruntime-linux-x64-%s.tgz", OnnxRuntimeVersion),
+				libPrefix:   "libonnxruntime.so",
+				libExt:      ".so",
+				primaryLib:  "libonnxruntime.so",
+			}, nil
+		case "arm64":
+			return ortPlatformSpec{
+				archiveName: fmt.Sprintf("onnxruntime-linux-aarch64-%s.tgz", OnnxRuntimeVersion),
+				libPrefix:   "libonnxruntime.so",
+				libExt:      ".so",
+				primaryLib:  "libonnxruntime.so",
+			}, nil
+		}
+	}
+	return ortPlatformSpec{}, fmt.Errorf("unsupported platform for ONNX inference: %s/%s", goos, goarch)
+}
+
+func (m *Manager) runtimeDir() string {
+	return filepath.Join(filepath.Dir(m.dir), "runtime", "v"+OnnxRuntimeVersion)
+}
+
+func (m *Manager) ensureRuntime(ctx context.Context) error {
+	ortInitMu.Lock()
+	defer ortInitMu.Unlock()
+	if ortReady {
+		return nil
+	}
+
+	spec, err := platformSpecFor(runtime.GOOS, runtime.GOARCH)
+	if err != nil {
+		return err
+	}
+
+	rdir := m.runtimeDir()
+	libPath := filepath.Join(rdir, spec.primaryLib)
+	if st, err := os.Stat(libPath); err != nil || st.Size() == 0 {
+		if err := os.MkdirAll(rdir, 0o755); err != nil {
+			return fmt.Errorf("create runtime dir: %w", err)
+		}
+		if err := m.downloadAndExtractRuntime(ctx, spec, rdir); err != nil {
+			return err
+		}
+	}
+
+	if err := ort.SetSharedLibraryPath(libPath); err != nil {
+		return fmt.Errorf("set onnxruntime path: %w", err)
+	}
+	if err := ort.InitializeEnvironment(); err != nil {
+		return fmt.Errorf("init onnxruntime: %w", err)
+	}
+	ortLibPath = libPath
+	ortReady = true
+	return nil
+}
+
+func (m *Manager) downloadAndExtractRuntime(ctx context.Context, spec ortPlatformSpec, destDir string) error {
+	urls := []string{
+		fmt.Sprintf("%sv%s/%s", DefaultRuntimeBaseURL, OnnxRuntimeVersion, spec.archiveName),
+		fmt.Sprintf("%sv%s/%s", FallbackRuntimeBaseURL, OnnxRuntimeVersion, spec.archiveName),
+	}
+	var archivePath string
+	var lastErr error
+	for _, u := range urls {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		req.Header.Set("User-Agent", "PhotoDew-Agent/0.7.0")
+		resp, err := m.client.Do(req)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			lastErr = fmt.Errorf("runtime download HTTP %d from %s", resp.StatusCode, u)
+			continue
+		}
+		tmp, err := os.CreateTemp(destDir, "ort-*.archive")
+		if err != nil {
+			resp.Body.Close()
+			return err
+		}
+		_, copyErr := io.Copy(tmp, io.LimitReader(resp.Body, maxRuntimeArchiveBytes))
+		resp.Body.Close()
+		closeErr := tmp.Close()
+		if copyErr != nil || closeErr != nil {
+			_ = os.Remove(tmp.Name())
+			if copyErr != nil {
+				lastErr = copyErr
+			} else {
+				lastErr = closeErr
+			}
+			continue
+		}
+		archivePath = tmp.Name()
+		break
+	}
+	if archivePath == "" {
+		return fmt.Errorf("failed to download ONNX Runtime: %w", lastErr)
+	}
+	defer os.Remove(archivePath)
+
+	if strings.HasSuffix(spec.archiveName, ".zip") {
+		return extractRuntimeZip(archivePath, spec, destDir)
+	}
+	return extractRuntimeTgz(archivePath, spec, destDir)
+}
+
+func isRuntimeLibFile(base string, spec ortPlatformSpec) bool {
+	if !strings.HasPrefix(base, spec.libPrefix) {
+		return false
+	}
+	if spec.libExt == ".so" {
+		return strings.Contains(base, ".so")
+	}
+	return strings.HasSuffix(base, spec.libExt)
+}
+
+func extractRuntimeTgz(archivePath string, spec ortPlatformSpec, destDir string) error {
+	f, err := os.Open(archivePath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return err
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+
+	var largestName string
+	var largestSize int64
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		if hdr.Typeflag != tar.TypeReg {
+			continue
+		}
+		base := filepath.Base(hdr.Name)
+		if !isRuntimeLibFile(base, spec) {
+			continue
+		}
+		outPath := filepath.Join(destDir, base)
+		out, err := os.OpenFile(outPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+		if err != nil {
+			return err
+		}
+		n, copyErr := io.Copy(out, tr)
+		closeErr := out.Close()
+		if copyErr != nil {
+			return copyErr
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+		if n > largestSize {
+			largestSize = n
+			largestName = outPath
+		}
+	}
+	if largestName == "" {
+		return errors.New("no ONNX Runtime shared library found in archive")
+	}
+	primaryPath := filepath.Join(destDir, spec.primaryLib)
+	if _, err := os.Stat(primaryPath); err != nil {
+		// Copy versioned library (e.g. libonnxruntime.1.23.1.dylib) to primary name
+		data, err := os.ReadFile(largestName)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(primaryPath, data, 0o755); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func extractRuntimeZip(archivePath string, spec ortPlatformSpec, destDir string) error {
+	zr, err := zip.OpenReader(archivePath)
+	if err != nil {
+		return err
+	}
+	defer zr.Close()
+
+	foundPrimary := false
+	for _, zf := range zr.File {
+		if zf.FileInfo().IsDir() {
+			continue
+		}
+		base := filepath.Base(zf.Name)
+		if !isRuntimeLibFile(base, spec) {
+			continue
+		}
+		rc, err := zf.Open()
+		if err != nil {
+			return err
+		}
+		outPath := filepath.Join(destDir, base)
+		out, err := os.OpenFile(outPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+		if err != nil {
+			rc.Close()
+			return err
+		}
+		_, copyErr := io.Copy(out, rc)
+		rc.Close()
+		closeErr := out.Close()
+		if copyErr != nil {
+			return copyErr
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+		if base == spec.primaryLib {
+			foundPrimary = true
+		}
+	}
+	if !foundPrimary {
+		return errors.New("onnxruntime.dll not found in zip archive")
+	}
+	return nil
+}
+
+// extractONNXIONames reads the first graph input and first graph output name
+// directly from the ONNX ModelProto protobuf bytes (zero external dependencies).
+func extractONNXIONames(data []byte) (inputName, outputName string) {
+	readVarint := func(i int) (uint64, int, bool) {
+		var val uint64
+		var shift uint
+		for i < len(data) && shift < 64 {
+			b := data[i]
+			i++
+			val |= uint64(b&0x7f) << shift
+			if b&0x80 == 0 {
+				return val, i, true
+			}
+			shift += 7
+		}
+		return 0, i, false
+	}
+
+	var walkFields func(start, end int, onField func(fn uint64, wt uint64, valStart, valEnd int))
+	walkFields = func(start, end int, onField func(fn uint64, wt uint64, valStart, valEnd int)) {
+		i := start
+		for i < end {
+			tag, next, ok := readVarint(i)
+			if !ok {
+				return
+			}
+			i = next
+			fn, wt := tag>>3, tag&7
+			switch wt {
+			case 0:
+				_, next, ok = readVarint(i)
+				if !ok {
+					return
+				}
+				i = next
+			case 1:
+				i += 8
+			case 2:
+				l, next, ok := readVarint(i)
+				if !ok || next+int(l) > end {
+					return
+				}
+				onField(fn, wt, next, next+int(l))
+				i = next + int(l)
+			case 5:
+				i += 4
+			default:
+				return
+			}
+		}
+	}
+
+	walkFields(0, len(data), func(fn, wt uint64, gs, ge int) {
+		if fn != 7 || wt != 2 { // ModelProto.graph
+			return
+		}
+		walkFields(gs, ge, func(gfn, gwt uint64, vs, ve int) {
+			if (gfn != 11 && gfn != 12) || gwt != 2 { // GraphProto.input (11), output (12)
+				return
+			}
+			walkFields(vs, ve, func(vfn, vwt uint64, ns, ne int) {
+				if vfn == 1 && vwt == 2 { // ValueInfoProto.name
+					name := string(data[ns:ne])
+					if gfn == 11 && inputName == "" {
+						inputName = name
+					} else if gfn == 12 && outputName == "" {
+						outputName = name
+					}
+				}
+			})
+		})
+	})
+
+	if inputName == "" {
+		inputName = "input.1"
+	}
+	if outputName == "" {
+		outputName = "output"
+	}
+	return inputName, outputName
+}
+
+// StartInfer runs local ONNX cutout inference asynchronously on an uploaded RGBA artifact.
+func (m *Manager) StartInfer(modelID, artifactID string) (Job, error) {
+	m.mu.RLock()
+	spec, ok := m.byID[modelID]
+	m.mu.RUnlock()
+	if !ok {
+		return Job{}, fmt.Errorf("unknown model: %s", modelID)
+	}
+	modelPath := m.modelPath(spec)
+	if st, err := os.Stat(modelPath); err != nil || st.Size() == 0 {
+		return Job{}, fmt.Errorf("model %s is not installed", modelID)
+	}
+	art, ok := m.Artifacts.Get(artifactID)
+	if !ok {
+		return Job{}, fmt.Errorf("unknown artifact: %s", artifactID)
+	}
+	if art.Width <= 0 || art.Height <= 0 || len(art.Data) != art.Width*art.Height*4 {
+		return Job{}, errors.New("artifact is not a valid RGBA image")
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	jobID := fmt.Sprintf("inf_%s_%d", spec.ID, time.Now().UnixNano())
+	j := &Job{
+		ID:       jobID,
+		Kind:     "model.infer",
+		State:    "running",
+		Progress: 0.05,
+		ModelID:  spec.ID,
+	}
+
+	m.mu.Lock()
+	m.jobs[jobID] = j
+	m.inferCancel[jobID] = cancel
+	cp := *j
+	m.mu.Unlock()
+	m.emitJob(cp)
+
+	go m.runInfer(ctx, spec, modelPath, art, jobID)
+	return cp, nil
+}
+
+func (m *Manager) runInfer(ctx context.Context, spec catalogSpec, modelPath string, art Artifact, jobID string) {
+	defer func() {
+		m.mu.Lock()
+		delete(m.inferCancel, jobID)
+		m.mu.Unlock()
+	}()
+
+	updateProgress := func(p float64) {
+		m.mu.Lock()
+		var cp Job
+		if j, ok := m.jobs[jobID]; ok {
+			j.Progress = p
+			cp = *j
+		}
+		m.mu.Unlock()
+		if cp.ID != "" {
+			m.emitJob(cp)
+		}
+	}
+
+	fail := func(code, msg string) {
+		m.mu.Lock()
+		var cp Job
+		if j, ok := m.jobs[jobID]; ok {
+			if errors.Is(ctx.Err(), context.Canceled) {
+				j.State = "cancelled"
+			} else {
+				j.State = "failed"
+				j.Error = &JobError{Code: code, Message: msg}
+			}
+			cp = *j
+		}
+		m.mu.Unlock()
+		if cp.ID != "" {
+			m.emitJob(cp)
+		}
+	}
+
+	if err := m.ensureRuntime(ctx); err != nil {
+		fail("RUNTIME_ERROR", err.Error())
+		return
+	}
+	if ctx.Err() != nil {
+		fail("CANCELLED", "cancelled")
+		return
+	}
+	updateProgress(0.25)
+
+	modelBytes, err := os.ReadFile(modelPath)
+	if err != nil {
+		fail("IO_ERROR", err.Error())
+		return
+	}
+	inName, outName := extractONNXIONames(modelBytes)
+
+	inW, inH := spec.Input.Width, spec.Input.Height
+	inputData := PreprocessRGBA(art.Data, art.Width, art.Height, inW, inH)
+	if ctx.Err() != nil {
+		fail("CANCELLED", "cancelled")
+		return
+	}
+	updateProgress(0.45)
+
+	inTensor, err := ort.NewTensor(ort.NewShape(1, 3, int64(inH), int64(inW)), inputData)
+	if err != nil {
+		fail("INFER_ERROR", fmt.Sprintf("create input tensor: %v", err))
+		return
+	}
+	defer inTensor.Destroy()
+
+	outTensor, err := ort.NewEmptyTensor[float32](ort.NewShape(1, 1, int64(inH), int64(inW)))
+	if err != nil {
+		fail("INFER_ERROR", fmt.Sprintf("create output tensor: %v", err))
+		return
+	}
+	defer outTensor.Destroy()
+
+	session, err := ort.NewAdvancedSession(
+		modelPath,
+		[]string{inName},
+		[]string{outName},
+		[]ort.Value{inTensor},
+		[]ort.Value{outTensor},
+		nil,
+	)
+	if err != nil {
+		fail("INFER_ERROR", fmt.Sprintf("create onnx session: %v", err))
+		return
+	}
+	defer session.Destroy()
+
+	if err := session.Run(); err != nil {
+		fail("INFER_ERROR", fmt.Sprintf("run onnx inference: %v", err))
+		return
+	}
+	if ctx.Err() != nil {
+		fail("CANCELLED", "cancelled")
+		return
+	}
+	updateProgress(0.85)
+
+	maskBytes := TensorToMask(outTensor.GetData(), inW, inH, art.Width, art.Height)
+	maskMeta := m.Artifacts.PutBytes(maskBytes, "application/octet-stream", art.Width, art.Height)
+
+	m.mu.Lock()
+	var cp Job
+	if j, ok := m.jobs[jobID]; ok {
+		j.State = "completed"
+		j.Progress = 1
+		j.Result = &InferResult{
+			ArtifactID: maskMeta.ArtifactID,
+			Width:      art.Width,
+			Height:     art.Height,
+		}
+		cp = *j
+	}
+	m.mu.Unlock()
+	if cp.ID != "" {
+		m.emitJob(cp)
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -28,7 +29,7 @@ import (
 )
 
 const (
-	AgentVersion    = "0.6.3"
+	AgentVersion    = "0.7.0"
 	ProtocolVersion = 1
 )
 
@@ -57,8 +58,10 @@ type Server struct {
 	OnLocaleChange func(locale string)
 	Locale         string
 
-	mu       sync.RWMutex
-	auditLog []AuditEntry
+	mu         sync.RWMutex
+	auditLog   []AuditEntry
+	sseMu      sync.Mutex
+	sseClients map[chan []byte]struct{}
 }
 
 type rpcRequest struct {
@@ -98,7 +101,7 @@ func New(addr, token string, reg *fonts.Registry, guiFS fs.FS) *Server {
 	if token == "" {
 		token = GenerateToken()
 	}
-	return &Server{
+	s := &Server{
 		Addr:           addr,
 		Token:          token,
 		AllowedOrigins: DefaultAllowedOrigins(),
@@ -111,7 +114,26 @@ func New(addr, token string, reg *fonts.Registry, guiFS fs.FS) *Server {
 		Updater:        updater.NewManager(AgentVersion),
 		GuiFS:          guiFS,
 		auditLog:       make([]AuditEntry, 0, 100),
+		sseClients:     make(map[chan []byte]struct{}),
 	}
+	s.Models.SetOnJobUpdate(s.broadcastJobEvent)
+	return s
+}
+
+func (s *Server) broadcastJobEvent(job models.Job) {
+	raw, err := json.Marshal(job)
+	if err != nil {
+		return
+	}
+	frame := []byte(fmt.Sprintf("event: job\ndata: %s\n\n", raw))
+	s.sseMu.Lock()
+	for ch := range s.sseClients {
+		select {
+		case ch <- frame:
+		default:
+		}
+	}
+	s.sseMu.Unlock()
 }
 
 func (s *Server) recordAudit(origin, method string, status int, detail string) {
@@ -225,7 +247,7 @@ func (s *Server) applyCORS(w http.ResponseWriter, r *http.Request) bool {
 		}
 		w.Header().Set("Access-Control-Allow-Origin", origin)
 		w.Header().Set("Vary", "Origin")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Photoia-Token")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Photoia-Token, X-Photoia-Width, X-Photoia-Height")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
 		if r.Header.Get("Access-Control-Request-Private-Network") == "true" {
 			w.Header().Set("Access-Control-Allow-Private-Network", "true")
@@ -1124,6 +1146,83 @@ func (s *Server) Handler() http.Handler {
 		_, _ = w.Write(data)
 	})
 
+	// Upload raw RGBA image artifact for local ONNX inference (strict Origin + pairing token).
+	mux.HandleFunc("/artifacts", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyCORS(w, r) {
+			return
+		}
+		origin := r.Header.Get("Origin")
+		if !s.checkToken(r) {
+			s.recordAudit(origin, "artifacts.upload", http.StatusUnauthorized, "invalid pairing token")
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		width, errW := strconv.Atoi(strings.TrimSpace(r.Header.Get("X-Photoia-Width")))
+		height, errH := strconv.Atoi(strings.TrimSpace(r.Header.Get("X-Photoia-Height")))
+		if errW != nil || errH != nil || width <= 0 || height <= 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error": map[string]string{"code": "INVALID_DIMENSIONS", "message": "missing or invalid X-Photoia-Width/Height"},
+			})
+			return
+		}
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, models.MaxArtifactBytes+1))
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error": map[string]string{"code": "READ_ERROR", "message": err.Error()},
+			})
+			return
+		}
+		meta, err := s.Models.Artifacts.PutRGBA(body, width, height)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error": map[string]string{"code": "INVALID_ARTIFACT", "message": err.Error()},
+			})
+			return
+		}
+		s.recordAudit(origin, "artifacts.upload", http.StatusOK, fmt.Sprintf("%dx%d (%d B)", width, height, meta.Bytes))
+		writeJSON(w, http.StatusOK, map[string]any{
+			"artifactId": meta.ArtifactID,
+			"sha256":     meta.SHA256,
+			"bytes":      meta.Bytes,
+		})
+	})
+
+	// Download artifact binary (e.g. inference alpha mask) by artifactId (strict Origin + pairing token).
+	mux.HandleFunc("/artifacts/", func(w http.ResponseWriter, r *http.Request) {
+		if !s.applyCORS(w, r) {
+			return
+		}
+		origin := r.Header.Get("Origin")
+		if !s.checkToken(r) {
+			s.recordAudit(origin, "artifacts.get", http.StatusUnauthorized, "invalid pairing token")
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		id := strings.TrimPrefix(r.URL.Path, "/artifacts/")
+		art, ok := s.Models.Artifacts.Get(id)
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		s.recordAudit(origin, "artifacts.get", http.StatusOK, fmt.Sprintf("%s (%d B)", id, art.Bytes))
+		mime := art.Mime
+		if mime == "" {
+			mime = "application/octet-stream"
+		}
+		w.Header().Set("Content-Type", mime)
+		w.Header().Set("Cache-Control", "private, max-age=300")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(art.Data)
+	})
+
 	// Direct workspace file read/save (strict Origin allowlist + mandatory pairing token).
 	mux.HandleFunc("/workspace/file", func(w http.ResponseWriter, r *http.Request) {
 		if !s.applyCORS(w, r) {
@@ -1188,12 +1287,29 @@ func (s *Server) Handler() http.Handler {
 		}
 		fmt.Fprintf(w, "event: ready\ndata: {\"agentVersion\":%q}\n\n", AgentVersion)
 		flusher.Flush()
+
+		ch := make(chan []byte, 32)
+		s.sseMu.Lock()
+		if s.sseClients == nil {
+			s.sseClients = make(map[chan []byte]struct{})
+		}
+		s.sseClients[ch] = struct{}{}
+		s.sseMu.Unlock()
+		defer func() {
+			s.sseMu.Lock()
+			delete(s.sseClients, ch)
+			s.sseMu.Unlock()
+		}()
+
 		ticker := time.NewTicker(25 * time.Second)
 		defer ticker.Stop()
 		for {
 			select {
 			case <-r.Context().Done():
 				return
+			case msg := <-ch:
+				_, _ = w.Write(msg)
+				flusher.Flush()
 			case <-ticker.C:
 				fmt.Fprint(w, ": keepalive\n\n")
 				flusher.Flush()
@@ -1225,6 +1341,7 @@ func (s *Server) dispatchRPC(origin string, req rpcRequest) rpcReply {
 					{"id": "assets", "available": true},
 					{"id": "workspace", "available": true},
 					{"id": "models", "available": true},
+					{"id": "ml", "available": true},
 				},
 			},
 		}
@@ -1423,6 +1540,23 @@ func (s *Server) dispatchRPC(origin string, req rpcRequest) rpcReply {
 		return rpcReply{
 			ID:     req.ID,
 			Result: map[string]any{"removed": removed},
+		}
+	case "agent.model.infer":
+		var p struct {
+			ModelID    string `json:"modelId"`
+			ArtifactID string `json:"artifactId"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return rpcReply{ID: req.ID, Error: &rpcError{Code: "INVALID_PARAMS", Message: err.Error()}}
+		}
+		job, err := s.Models.StartInfer(p.ModelID, p.ArtifactID)
+		if err != nil {
+			return rpcReply{ID: req.ID, Error: &rpcError{Code: "INFER_ERROR", Message: err.Error()}}
+		}
+		s.recordAudit(origin, req.Method, http.StatusOK, p.ModelID)
+		return rpcReply{
+			ID:     req.ID,
+			Result: map[string]any{"job": job},
 		}
 	case "agent.jobs.get":
 		var p struct {
