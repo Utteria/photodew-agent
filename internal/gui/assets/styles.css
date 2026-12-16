@@ -87,6 +87,9 @@ body {
 }
 
 .pd-sidebar__foot { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
+.pd-sidebar-update { display: flex; flex-direction: column; gap: 6px; }
+.pd-sidebar-update__feedback { font-size: 11.5px; line-height: 1.35; padding-inline: 2px; min-height: 0; }
+.pd-btn--block { width: 100%; }
 .pd-status-pill {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 6px 10px; border-radius: 999px;
@@ -344,6 +347,7 @@ body {
 .pd-download-banner__actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 
 .pd-update-card {
+  margin-bottom: 16px;
   border-color: var(--accent);
   background: var(--card);
 }

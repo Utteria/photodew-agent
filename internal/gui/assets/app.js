@@ -1624,7 +1624,9 @@ let updatePollTimer = null;
 function setUpdateFeedback(msg, isError = false) {
   const el = document.getElementById('update-feedback');
   if (!el) return;
-  el.textContent = msg || '';
+  const text = msg || '';
+  el.textContent = text;
+  el.hidden = !text;
   el.classList.toggle('is-error', Boolean(isError));
 }
 
