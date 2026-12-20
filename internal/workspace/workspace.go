@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -16,6 +17,8 @@ import (
 )
 
 const MaxWriteBytes = 512 << 20 // 512 MB max per saved document
+
+var sha256HexRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 var allowedWriteExts = map[string]bool{
 	".photoia": true,
@@ -342,6 +345,9 @@ func (m *Manager) ListFiles(rootID string) ([]FileEntry, error) {
 }
 
 func (m *Manager) ReadFile(rootID, relPath string) ([]byte, FileEntry, error) {
+	m.historyMu.Lock()
+	defer m.historyMu.Unlock()
+
 	fullPath, cleanRel, err := m.resolveSafePath(rootID, relPath)
 	if err != nil {
 		return nil, FileEntry{}, err
@@ -409,7 +415,15 @@ func (m *Manager) saveHistoryLocked(rootPath string, idx historyIndex) error {
 		_ = os.Remove(tmpPath)
 		return err
 	}
-	_ = tmp.Close()
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
 	return os.Rename(tmpPath, filepath.Join(hDir, "index.json"))
 }
 
@@ -477,6 +491,12 @@ func (m *Manager) WriteFile(rootID, relPath string, data []byte) (FileEntry, err
 // WriteFileVersioned performs an atomic write and records an immutable version snapshot
 // (kind: "manual" | "autosave" | "restore") for unlimited rollback.
 func (m *Manager) WriteFileVersioned(rootID, relPath string, data []byte, kind, label string) (FileEntry, VersionRecord, error) {
+	m.historyMu.Lock()
+	defer m.historyMu.Unlock()
+	return m.writeFileVersionedLocked(rootID, relPath, data, kind, label)
+}
+
+func (m *Manager) writeFileVersionedLocked(rootID, relPath string, data []byte, kind, label string) (FileEntry, VersionRecord, error) {
 	if len(data) > MaxWriteBytes {
 		return FileEntry{}, VersionRecord{}, errors.New("file exceeds 512 MB limit")
 	}
@@ -496,9 +516,6 @@ func (m *Manager) WriteFileVersioned(rootID, relPath string, data []byte, kind, 
 	if err := os.MkdirAll(parentDir, 0o755); err != nil {
 		return FileEntry{}, VersionRecord{}, err
 	}
-
-	m.historyMu.Lock()
-	defer m.historyMu.Unlock()
 
 	// If a file already existed on disk before version tracking started, capture it first.
 	idx := m.loadHistoryLocked(root.Path)
@@ -558,6 +575,9 @@ func (m *Manager) WriteFileVersioned(rootID, relPath string, data []byte, kind, 
 
 // ListVersions returns all immutable snapshots for a file (newest first, unlimited depth).
 func (m *Manager) ListVersions(rootID, relPath string) ([]VersionRecord, error) {
+	m.historyMu.Lock()
+	defer m.historyMu.Unlock()
+
 	_, cleanRel, err := m.resolveSafePath(rootID, relPath)
 	if err != nil {
 		return nil, err
@@ -566,8 +586,6 @@ func (m *Manager) ListVersions(rootID, relPath string) ([]VersionRecord, error) 
 	if !ok {
 		return nil, errors.New("workspace root not authorized")
 	}
-	m.historyMu.Lock()
-	defer m.historyMu.Unlock()
 	idx := m.loadHistoryLocked(root.Path)
 	list := idx.Files[cleanRel]
 	out := make([]VersionRecord, len(list))
@@ -578,6 +596,9 @@ func (m *Manager) ListVersions(rootID, relPath string) ([]VersionRecord, error) 
 // RestoreVersion rolls back a workspace file to any previous versionId atomically.
 // The current state is preserved in history so rollbacks are always reversible.
 func (m *Manager) RestoreVersion(rootID, relPath, versionID string) (FileEntry, VersionRecord, error) {
+	m.historyMu.Lock()
+	defer m.historyMu.Unlock()
+
 	_, cleanRel, err := m.resolveSafePath(rootID, relPath)
 	if err != nil {
 		return FileEntry{}, VersionRecord{}, err
@@ -586,7 +607,6 @@ func (m *Manager) RestoreVersion(rootID, relPath, versionID string) (FileEntry, 
 	if !ok {
 		return FileEntry{}, VersionRecord{}, errors.New("workspace root not authorized")
 	}
-	m.historyMu.Lock()
 	idx := m.loadHistoryLocked(root.Path)
 	var target *VersionRecord
 	for i := range idx.Files[cleanRel] {
@@ -595,14 +615,16 @@ func (m *Manager) RestoreVersion(rootID, relPath, versionID string) (FileEntry, 
 			break
 		}
 	}
-	m.historyMu.Unlock()
 	if target == nil {
 		return FileEntry{}, VersionRecord{}, fmt.Errorf("version %q not found", versionID)
+	}
+	if !sha256HexRe.MatchString(target.SHA256) {
+		return FileEntry{}, VersionRecord{}, errors.New("invalid version object checksum")
 	}
 	objPath := filepath.Join(m.historyDir(root.Path), "objects", target.SHA256)
 	data, err := os.ReadFile(objPath)
 	if err != nil {
 		return FileEntry{}, VersionRecord{}, fmt.Errorf("version object missing: %w", err)
 	}
-	return m.WriteFileVersioned(rootID, cleanRel, data, "restore", "Restored")
+	return m.writeFileVersionedLocked(rootID, cleanRel, data, "restore", "Restored")
 }

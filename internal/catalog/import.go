@@ -17,15 +17,17 @@ import (
 )
 
 const (
-	maxImportSingleFileBytes = 80 << 20   // 80 MB per font file (covers large CJK L3 / variable fonts)
-	maxImportZipBytes        = 1536 << 20 // 1.5 GB per zip archive (covers full corporate CJK font packs)
-	maxImportUploadBytes     = 512 << 20  // 512 MB max multipart upload over loopback
-	maxImportZipEntries      = 128
+	maxImportSingleFileBytes   = 80 << 20   // 80 MB per font file (covers large CJK L3 / variable fonts)
+	maxImportZipExtractedBytes = 256 << 20  // 256 MiB total extracted byte cap per zip archive
+	maxImportZipBytes          = 1536 << 20 // 1.5 GB per zip archive (covers full corporate CJK font packs)
+	maxImportUploadBytes       = 512 << 20  // 512 MB max multipart upload over loopback
+	maxImportZipEntries        = 128
 )
 
 type ImportResult struct {
 	InstalledFiles []string `json:"installedFiles"`
 	Families       []string `json:"families"`
+	RecordIDs      []string `json:"recordIds,omitempty"`
 	SkippedCount   int      `json:"skippedCount"`
 }
 
@@ -160,6 +162,89 @@ func isValidZipFontEntry(f *zip.File) (base string, ext string, ok bool) {
 	return base, ext, true
 }
 
+func importedRegistryName(family, safeName string) string {
+	stem := strings.TrimSuffix(safeName, filepath.Ext(safeName))
+	if stem == "" || strings.EqualFold(stem, family) {
+		return fmt.Sprintf("%s (PhotoDew Imported)", family)
+	}
+	return fmt.Sprintf("%s - %s (PhotoDew Imported)", family, stem)
+}
+
+func importedRecordID(family string) string {
+	var b strings.Builder
+	b.WriteString("imported-")
+	lastDash := true
+	for _, r := range strings.ToLower(strings.TrimSpace(family)) {
+		switch {
+		case (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'):
+			b.WriteRune(r)
+			lastDash = false
+		default:
+			if !lastDash {
+				b.WriteRune('-')
+				lastDash = true
+			}
+		}
+	}
+	out := strings.TrimRight(b.String(), "-")
+	if out == "imported" || !safeIDPattern.MatchString(out) {
+		return "imported-font"
+	}
+	return out
+}
+
+func (m *Manager) recordImportedFonts(familyFiles map[string][]string, familyRegs map[string][]string) []string {
+	if len(familyFiles) == 0 {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.installed == nil {
+		m.installed = make(map[string]InstalledRecord)
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	ids := make([]string, 0, len(familyFiles))
+	for family, files := range familyFiles {
+		id := importedRecordID(family)
+		rec := m.installed[id]
+		if rec.ID == "" {
+			rec = InstalledRecord{
+				ID:          id,
+				Family:      family,
+				License:     "Local Import",
+				InstalledAt: now,
+			}
+		} else {
+			rec.InstalledAt = now
+		}
+		fileSet := make(map[string]struct{}, len(rec.Files))
+		for _, f := range rec.Files {
+			fileSet[f] = struct{}{}
+		}
+		for _, f := range files {
+			if _, exists := fileSet[f]; !exists {
+				rec.Files = append(rec.Files, f)
+				fileSet[f] = struct{}{}
+			}
+		}
+		regSet := make(map[string]struct{}, len(rec.RegistryNames))
+		for _, r := range rec.RegistryNames {
+			regSet[r] = struct{}{}
+		}
+		for _, r := range familyRegs[family] {
+			if _, exists := regSet[r]; !exists {
+				rec.RegistryNames = append(rec.RegistryNames, r)
+				regSet[r] = struct{}{}
+			}
+		}
+		m.installed[id] = rec
+		ids = append(ids, id)
+	}
+	m.saveInstalledLocked()
+	sort.Strings(ids)
+	return ids
+}
+
 func (m *Manager) importZipReader(zr *zip.Reader) (ImportResult, error) {
 	// Deduplicate same stem when a corporate pack bundles both .ttf and .otf (prefer .ttf).
 	selected := make(map[string]*zip.File)
@@ -198,11 +283,27 @@ func (m *Manager) importZipReader(zr *zip.Reader) (ImportResult, error) {
 		Families:       make([]string, 0, 4),
 	}
 	seenFamily := make(map[string]struct{})
+	familyFiles := make(map[string][]string)
+	familyRegs := make(map[string][]string)
+	var totalExtracted int64
+
+	cleanupPartial := func() {
+		for _, p := range res.InstalledFiles {
+			_ = os.Remove(p)
+		}
+		res.InstalledFiles = nil
+		res.Families = nil
+	}
 
 	for idx, stem := range order {
 		if idx >= maxImportZipEntries {
 			res.SkippedCount++
 			continue
+		}
+		remaining := int64(maxImportZipExtractedBytes) - totalExtracted
+		if remaining <= 0 {
+			cleanupPartial()
+			return ImportResult{}, errors.New("zip archive exceeds 256 MiB total extracted size limit")
 		}
 		f := selected[stem]
 		rc, openErr := f.Open()
@@ -210,9 +311,22 @@ func (m *Manager) importZipReader(zr *zip.Reader) (ImportResult, error) {
 			res.SkippedCount++
 			continue
 		}
-		buf, readErr := io.ReadAll(io.LimitReader(rc, maxImportSingleFileBytes+1))
+		readLimit := int64(maxImportSingleFileBytes)
+		if remaining < readLimit {
+			readLimit = remaining
+		}
+		buf, readErr := io.ReadAll(io.LimitReader(rc, readLimit+1))
 		rc.Close()
-		if readErr != nil || len(buf) == 0 || len(buf) > maxImportSingleFileBytes {
+		if readErr != nil || len(buf) == 0 {
+			res.SkippedCount++
+			continue
+		}
+		if int64(len(buf)) > remaining {
+			cleanupPartial()
+			return ImportResult{}, errors.New("zip archive exceeds 256 MiB total extracted size limit")
+		}
+		totalExtracted += int64(len(buf))
+		if len(buf) > maxImportSingleFileBytes {
 			res.SkippedCount++
 			continue
 		}
@@ -228,8 +342,11 @@ func (m *Manager) importZipReader(zr *zip.Reader) (ImportResult, error) {
 		if err := os.WriteFile(fullPath, buf, 0o644); err != nil {
 			return res, fmt.Errorf("write imported font %s: %w", safeName, err)
 		}
-		registerUserFontOS(fmt.Sprintf("%s (PhotoDew Imported)", family), fullPath)
+		regName := importedRegistryName(family, safeName)
+		registerUserFontOS(regName, fullPath)
 		res.InstalledFiles = append(res.InstalledFiles, fullPath)
+		familyFiles[family] = append(familyFiles[family], fullPath)
+		familyRegs[family] = append(familyRegs[family], regName)
 		if _, ok := seenFamily[family]; !ok {
 			seenFamily[family] = struct{}{}
 			res.Families = append(res.Families, family)
@@ -240,6 +357,7 @@ func (m *Manager) importZipReader(zr *zip.Reader) (ImportResult, error) {
 		return res, errors.New("no valid OpenType/TrueType font binaries found")
 	}
 
+	res.RecordIDs = m.recordImportedFonts(familyFiles, familyRegs)
 	refreshOSFontCache()
 	sort.Strings(res.Families)
 	return res, nil
@@ -256,6 +374,8 @@ func (m *Manager) writeValidatedFonts(blobs []namedFontBlob) (ImportResult, erro
 		Families:       make([]string, 0, len(blobs)),
 	}
 	seenFamily := make(map[string]struct{})
+	familyFiles := make(map[string][]string)
+	familyRegs := make(map[string][]string)
 
 	for _, b := range blobs {
 		safeName := sanitizeImportName(b.name)
@@ -269,8 +389,11 @@ func (m *Manager) writeValidatedFonts(blobs []namedFontBlob) (ImportResult, erro
 		if err := os.WriteFile(fullPath, b.data, 0o644); err != nil {
 			return res, fmt.Errorf("write imported font %s: %w", safeName, err)
 		}
-		registerUserFontOS(fmt.Sprintf("%s (PhotoDew Imported)", family), fullPath)
+		regName := importedRegistryName(family, safeName)
+		registerUserFontOS(regName, fullPath)
 		res.InstalledFiles = append(res.InstalledFiles, fullPath)
+		familyFiles[family] = append(familyFiles[family], fullPath)
+		familyRegs[family] = append(familyRegs[family], regName)
 		if _, ok := seenFamily[family]; !ok {
 			seenFamily[family] = struct{}{}
 			res.Families = append(res.Families, family)
@@ -281,6 +404,7 @@ func (m *Manager) writeValidatedFonts(blobs []namedFontBlob) (ImportResult, erro
 		return res, errors.New("no valid OpenType/TrueType font binaries found")
 	}
 
+	res.RecordIDs = m.recordImportedFonts(familyFiles, familyRegs)
 	refreshOSFontCache()
 	sort.Strings(res.Families)
 	return res, nil

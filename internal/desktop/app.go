@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	goruntime "runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -136,17 +138,32 @@ func (a *desktopApp) shutdown(_ context.Context) {
 // Run launches the native Wails v2 desktop window with system menu bar tray support.
 func Run(cfg Config) error {
 	app := &desktopApp{cfg: cfg}
+	assetHandler := cfg.Handler
+	if assetHandler != nil && cfg.Endpoint != "" {
+		base := assetHandler
+		assetHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// In-process Wails WebView requests arrive with Host "wails.localhost"
+			// (verified by Wails' ExpectedWebViewHost) and never traverse TCP.
+			if r.Host == "wails.localhost" || strings.HasPrefix(r.Host, "wails.localhost:") {
+				r2 := r.Clone(r.Context())
+				r2.Host = cfg.Endpoint
+				base.ServeHTTP(w, r2)
+				return
+			}
+			base.ServeHTTP(w, r)
+		})
+	}
 	return wails.Run(&options.App{
 		Title:             "PhotoDew Agent",
 		Width:             960,
 		Height:            680,
 		MinWidth:          760,
 		MinHeight:         540,
-		HideWindowOnClose: true,
+		HideWindowOnClose: goruntime.GOOS == "darwin",
 		BackgroundColour:  &options.RGBA{R: 244, G: 243, B: 239, A: 255},
 		AssetServer: &assetserver.Options{
 			Assets:  cfg.Assets,
-			Handler: cfg.Handler,
+			Handler: assetHandler,
 		},
 		OnStartup:  app.startup,
 		OnShutdown: app.shutdown,

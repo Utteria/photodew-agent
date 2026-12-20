@@ -2,6 +2,7 @@
 package workspace
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -109,5 +110,66 @@ func TestWorkspaceDirectSaveSecurityAndAtomicity(t *testing.T) {
 	gotAfterRestore, _, err := mgr.ReadFile(root.RootID, "poster.psd")
 	if err != nil || string(gotAfterRestore) != "version-1-data" {
 		t.Fatalf("expected version-1-data after restore, got %q", string(gotAfterRestore))
+	}
+}
+
+func TestRestoreVersionRejectsPathTraversalSHA256(t *testing.T) {
+	base := t.TempDir()
+	wsDir := filepath.Join(base, "ws")
+	if err := os.MkdirAll(wsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	secretPath := filepath.Join(base, "secret.txt")
+	if err := os.WriteFile(secretPath, []byte("TOP-SECRET-OUTSIDE-WORKSPACE"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	mgr := NewManager(filepath.Join(base, "workspaces.json"))
+	root, err := mgr.AddRoot(wsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := mgr.WriteFileVersioned(root.RootID, "doc.psd", []byte("legit"), "manual", "v1"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Tamper .photodew-history/index.json with path traversal SHA256 values
+	idxPath := filepath.Join(wsDir, ".photodew-history", "index.json")
+	idx := historyIndex{
+		Files: map[string][]VersionRecord{
+			"doc.psd": {
+				{
+					VersionID: "v_evil_secret",
+					RelPath:   "doc.psd",
+					SHA256:    "../../../secret.txt",
+					Kind:      "manual",
+				},
+				{
+					VersionID: "v_evil_passwd",
+					RelPath:   "doc.psd",
+					SHA256:    "../../etc/passwd",
+					Kind:      "manual",
+				},
+			},
+		},
+	}
+	raw, _ := json.MarshalIndent(idx, "", "  ")
+	if err := os.WriteFile(idxPath, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := mgr.RestoreVersion(root.RootID, "doc.psd", "v_evil_secret"); err == nil {
+		t.Fatal("expected RestoreVersion with ../../../secret.txt SHA256 to be rejected")
+	}
+	if _, _, err := mgr.RestoreVersion(root.RootID, "doc.psd", "v_evil_passwd"); err == nil {
+		t.Fatal("expected RestoreVersion with ../../etc/passwd SHA256 to be rejected")
+	}
+
+	got, _, err := mgr.ReadFile(root.RootID, "doc.psd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "legit" {
+		t.Fatalf("workspace file was overwritten by traversal restore: %q", string(got))
 	}
 }

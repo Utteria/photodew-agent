@@ -3,12 +3,14 @@ package server
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -92,9 +94,63 @@ func DefaultAllowedOrigins() []string {
 		"https://photodew.com",
 		"https://www.photodew.com",
 		"https://beta.photodew.com",
+	}
+}
+
+func DevAllowedOrigins() []string {
+	return []string{
 		"http://localhost",
 		"http://127.0.0.1",
 	}
+}
+
+func (s *Server) EnableDevOrigins() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, dev := range DevAllowedOrigins() {
+		exists := false
+		for _, cur := range s.AllowedOrigins {
+			if cur == dev {
+				exists = true
+				break
+			}
+		}
+		if !exists {
+			s.AllowedOrigins = append(s.AllowedOrigins, dev)
+		}
+	}
+}
+
+func (s *Server) currentToken() string {
+	s.mu.RLock()
+	tok := s.Token
+	s.mu.RUnlock()
+	return tok
+}
+
+func constantTimeTokenEqual(a, b string) bool {
+	if len(a) == 0 || len(b) == 0 {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
+}
+
+func (s *Server) disconnectAllSSE() {
+	s.sseMu.Lock()
+	for ch := range s.sseClients {
+		delete(s.sseClients, ch)
+		close(ch)
+	}
+	s.sseMu.Unlock()
+}
+
+func (s *Server) rotateTokenAndDisconnectSSE() string {
+	newTok := GenerateToken()
+	s.mu.Lock()
+	s.Token = newTok
+	s.mu.Unlock()
+	s.disconnectAllSSE()
+	return newTok
 }
 
 func New(addr, token string, reg *fonts.Registry, guiFS fs.FS) *Server {
@@ -188,6 +244,44 @@ func (s *Server) SetOnLocaleChange(fn func(locale string)) {
 	s.mu.Unlock()
 }
 
+func (s *Server) isAllowedHost(reqHost string) bool {
+	reqHost = strings.TrimSpace(reqHost)
+	if reqHost == "" {
+		return false
+	}
+	boundHost, boundPort, err := net.SplitHostPort(s.Addr)
+	if err != nil || boundPort == "" {
+		return false
+	}
+	host, port, err := net.SplitHostPort(reqHost)
+	if err != nil || port != boundPort {
+		return false
+	}
+	host = strings.ToLower(host)
+	boundHost = strings.ToLower(boundHost)
+	if host == boundHost {
+		return true
+	}
+	if host == "localhost" {
+		return true
+	}
+	if boundHost == "::1" && host == "::1" {
+		return true
+	}
+	return false
+}
+
+func (s *Server) requireLoopbackHost(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.isAllowedHost(r.Host) {
+			s.recordAudit(r.Header.Get("Origin"), r.Method+" "+r.URL.Path, http.StatusForbidden, "host rejected")
+			http.Error(w, "host not allowed", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (s *Server) isLocalGUIOrigin(origin string) bool {
 	if origin == "" {
 		return true // Same-origin / native WebView / CLI
@@ -195,11 +289,9 @@ func (s *Server) isLocalGUIOrigin(origin string) bool {
 	if origin == "http://"+s.Addr {
 		return true
 	}
-	// Wails v2 embedded asset server origins on macOS / Windows / Linux
+	// Wails v2 embedded asset server private-scheme origins
 	if origin == "wails://wails.localhost" ||
-		strings.HasPrefix(origin, "wails://wails.localhost:") ||
-		origin == "http://wails.localhost" ||
-		strings.HasPrefix(origin, "http://wails.localhost:") {
+		strings.HasPrefix(origin, "wails://wails.localhost:") {
 		return true
 	}
 	return false
@@ -229,7 +321,11 @@ func (s *Server) isOriginAllowed(origin string) bool {
 	if origin == "" {
 		return true // Same-origin / local UI / CLI calls
 	}
-	for _, allowed := range s.AllowedOrigins {
+	s.mu.RLock()
+	allowedOrigins := make([]string, len(s.AllowedOrigins))
+	copy(allowedOrigins, s.AllowedOrigins)
+	s.mu.RUnlock()
+	for _, allowed := range allowedOrigins {
 		if origin == allowed || strings.HasPrefix(origin, allowed+":") {
 			return true
 		}
@@ -261,14 +357,15 @@ func (s *Server) applyCORS(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (s *Server) checkToken(r *http.Request) bool {
+	expected := s.currentToken()
 	if tok := r.Header.Get("X-Photoia-Token"); tok != "" {
-		return tok == s.Token
+		return constantTimeTokenEqual(tok, expected)
 	}
 	if auth := r.Header.Get("Authorization"); strings.HasPrefix(auth, "Bearer ") {
-		return strings.TrimPrefix(auth, "Bearer ") == s.Token
+		return constantTimeTokenEqual(strings.TrimPrefix(auth, "Bearer "), expected)
 	}
 	if q := r.URL.Query().Get("token"); q != "" {
-		return q == s.Token
+		return constantTimeTokenEqual(q, expected)
 	}
 	return false
 }
@@ -281,19 +378,23 @@ func (s *Server) Handler() http.Handler {
 		if !s.applyLocalGUIOnly(w, r) {
 			return
 		}
+		s.mu.RLock()
+		allowedOrigins := make([]string, len(s.AllowedOrigins))
+		copy(allowedOrigins, s.AllowedOrigins)
+		s.mu.RUnlock()
 		writeJSON(w, http.StatusOK, map[string]any{
 			"agentVersion":    AgentVersion,
 			"protocolVersion": ProtocolVersion,
 			"locale":          s.currentLocale(),
 			"endpoint":        "http://" + s.Addr,
-			"token":           s.Token,
+			"token":           s.currentToken(),
 			"fontCount":       len(s.Fonts.List()),
 			"fontDirs":        s.Fonts.Dirs(),
 			"customDirs":      s.Fonts.CustomDirs(),
 			"iccCount":        len(s.ICC.List()),
 			"assetCount":      len(s.Assets.List("all")),
 			"workspaceCount":  len(s.Workspace.Roots()),
-			"allowedOrigins":  s.AllowedOrigins,
+			"allowedOrigins":  allowedOrigins,
 			"auditLog":        s.AuditLog(),
 		})
 	})
@@ -518,12 +619,22 @@ func (s *Server) Handler() http.Handler {
 		}
 		downloadsDir := filepath.Clean(filepath.Join(home, "Downloads"))
 		target := filepath.Clean(strings.TrimSpace(body.Path))
-		rel, relErr := filepath.Rel(downloadsDir, target)
-		if relErr != nil || rel == "." || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+		realDownloads, err := filepath.EvalSymlinks(downloadsDir)
+		if err != nil {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Downloads directory unavailable"})
+			return
+		}
+		realTarget, err := filepath.EvalSymlinks(target)
+		if err != nil {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "path must be inside Downloads directory"})
 			return
 		}
-		res, err := s.Catalog.ImportLocalFile(target)
+		rel, relErr := filepath.Rel(realDownloads, realTarget)
+		if relErr != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "path must be inside Downloads directory"})
+			return
+		}
+		res, err := s.Catalog.ImportLocalFile(realTarget)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
@@ -1064,10 +1175,20 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, reply)
 	})
 
+	setBinarySecurityHeaders := func(w http.ResponseWriter) {
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Disposition", "attachment")
+	}
+
 	// Stream raw system font binary by fontRef (never accepts file paths).
 	// Protected by strict Origin allowlist in applyCORS.
 	mux.HandleFunc("/fonts/", func(w http.ResponseWriter, r *http.Request) {
 		if !s.applyCORS(w, r) {
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
 		origin := r.Header.Get("Origin")
@@ -1080,15 +1201,22 @@ func (s *Server) Handler() http.Handler {
 		if origin != "" {
 			s.recordAudit(origin, "agent.fonts.file", http.StatusOK, entry.Family)
 		}
+		setBinarySecurityHeaders(w)
 		w.Header().Set("Content-Type", fonts.MimeForFormat(entry.Format))
 		w.Header().Set("Cache-Control", "private, max-age=3600")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(data)
+		if r.Method == http.MethodGet {
+			_, _ = w.Write(data)
+		}
 	})
 
 	// Stream raw ICC color profile binary by profileRef (strict Origin allowlist).
 	mux.HandleFunc("/icc/", func(w http.ResponseWriter, r *http.Request) {
 		if !s.applyCORS(w, r) {
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
 		origin := r.Header.Get("Origin")
@@ -1101,18 +1229,30 @@ func (s *Server) Handler() http.Handler {
 		if origin != "" {
 			s.recordAudit(origin, "agent.icc.file", http.StatusOK, entry.Name)
 		}
+		setBinarySecurityHeaders(w)
 		w.Header().Set("Content-Type", "application/vnd.iccprofile")
 		w.Header().Set("Cache-Control", "private, max-age=3600")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(data)
+		if r.Method == http.MethodGet {
+			_, _ = w.Write(data)
+		}
 	})
 
-	// Stream raw local creative asset by assetRef (strict Origin allowlist).
+	// Stream raw local creative asset by assetRef (strict Origin allowlist + pairing token).
 	mux.HandleFunc("/assets/", func(w http.ResponseWriter, r *http.Request) {
 		if !s.applyCORS(w, r) {
 			return
 		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
 		origin := r.Header.Get("Origin")
+		if !s.checkToken(r) {
+			s.recordAudit(origin, "agent.assets.file", http.StatusUnauthorized, "invalid pairing token")
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
 		ref := strings.TrimPrefix(r.URL.Path, "/assets/")
 		data, entry, ok := s.Assets.ReadAsset(ref)
 		if !ok {
@@ -1122,15 +1262,22 @@ func (s *Server) Handler() http.Handler {
 		if origin != "" {
 			s.recordAudit(origin, "agent.assets.file", http.StatusOK, entry.Name)
 		}
+		setBinarySecurityHeaders(w)
 		w.Header().Set("Content-Type", assets.MimeForExt("."+entry.Ext))
 		w.Header().Set("Cache-Control", "private, max-age=600")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(data)
+		if r.Method == http.MethodGet {
+			_, _ = w.Write(data)
+		}
 	})
 
 	// Stream installed ONNX model binary by modelId (strict Origin allowlist).
 	mux.HandleFunc("/models/", func(w http.ResponseWriter, r *http.Request) {
 		if !s.applyCORS(w, r) {
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
 		origin := r.Header.Get("Origin")
@@ -1143,10 +1290,13 @@ func (s *Server) Handler() http.Handler {
 		if origin != "" {
 			s.recordAudit(origin, "agent.models.file", http.StatusOK, info.ID)
 		}
+		setBinarySecurityHeaders(w)
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Cache-Control", "private, max-age=86400")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(data)
+		if r.Method == http.MethodGet {
+			_, _ = w.Write(data)
+		}
 	})
 
 	// Upload raw RGBA image artifact for local ONNX inference (strict Origin + pairing token).
@@ -1310,7 +1460,10 @@ func (s *Server) Handler() http.Handler {
 			select {
 			case <-r.Context().Done():
 				return
-			case msg := <-ch:
+			case msg, ok := <-ch:
+				if !ok {
+					return
+				}
 				_, _ = w.Write(msg)
 				flusher.Flush()
 			case <-ticker.C:
@@ -1325,7 +1478,7 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("/", fileServer)
 	}
 
-	return mux
+	return s.requireLoopbackHost(mux)
 }
 
 func (s *Server) dispatchRPC(origin string, paired bool, req rpcRequest) rpcReply {
@@ -1355,13 +1508,15 @@ func (s *Server) dispatchRPC(origin string, paired bool, req rpcRequest) rpcRepl
 		if err := json.Unmarshal(req.Params, &p); err != nil {
 			return rpcReply{ID: req.ID, Error: &rpcError{Code: "INVALID_PARAMS", Message: err.Error()}}
 		}
-		if strings.TrimSpace(p.Code) != s.Token {
+		expected := s.currentToken()
+		if !constantTimeTokenEqual(strings.TrimSpace(p.Code), expected) {
 			s.recordAudit(origin, req.Method, http.StatusUnauthorized, "invalid pairing code")
 			return rpcReply{ID: req.ID, Error: &rpcError{Code: "AGENT_UNAUTHORIZED", Message: "Invalid pairing code"}}
 		}
 		s.recordAudit(origin, req.Method, http.StatusOK, "paired")
-		return rpcReply{ID: req.ID, Result: map[string]any{"token": s.Token}}
+		return rpcReply{ID: req.ID, Result: map[string]any{"token": expected}}
 	case "agent.unpair":
+		s.rotateTokenAndDisconnectSSE()
 		s.recordAudit(origin, req.Method, http.StatusOK, "unpaired")
 		return rpcReply{ID: req.ID, Result: map[string]any{"ok": true}}
 	case "agent.ping":

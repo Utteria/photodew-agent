@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -50,16 +51,25 @@ type githubRelease struct {
 	Assets  []githubAsset `json:"assets"`
 }
 
+var defaultAllowedDownloadHosts = map[string]bool{
+	"downloads.photodew.com":               true,
+	"github.com":                           true,
+	"objects.githubusercontent.com":        true,
+	"release-assets.githubusercontent.com": true,
+}
+
 type Manager struct {
-	mu             sync.RWMutex
-	currentVersion string
-	releaseAPI     string
-	client         *http.Client
-	status         Status
-	lastChecked    time.Time
-	onRequestQuit  func()
-	goos           string
-	goarch         string
+	mu                   sync.RWMutex
+	currentVersion       string
+	releaseAPI           string
+	client               *http.Client
+	status               Status
+	lastChecked          time.Time
+	onRequestQuit        func()
+	goos                 string
+	goarch               string
+	allowedDownloadHosts map[string]bool // nil in prod -> defaultAllowedDownloadHosts
+	allowInsecureHTTP    bool            // false in prod; test-only
 }
 
 func NewManager(currentVersion string) *Manager {
@@ -130,15 +140,81 @@ func expectedAssetName(goos, goarch string) string {
 	}
 }
 
+func isHexSHA256(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
 func parseSHA256Sums(text string) map[string]string {
 	out := make(map[string]string)
 	for _, line := range strings.Split(text, "\n") {
 		fields := strings.Fields(strings.TrimSpace(line))
-		if len(fields) >= 2 && len(fields[0]) == 64 {
-			out[fields[1]] = strings.ToLower(fields[0])
+		if len(fields) >= 2 {
+			h := strings.ToLower(fields[0])
+			if isHexSHA256(h) {
+				out[fields[1]] = h
+			}
 		}
 	}
 	return out
+}
+
+func (m *Manager) validateDownloadURL(rawURL string) error {
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" {
+		return errors.New("empty download URL")
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return fmt.Errorf("invalid download URL: %w", err)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "https" && !(m.allowInsecureHTTP && scheme == "http") {
+		return fmt.Errorf("disallowed URL scheme %q (https required)", u.Scheme)
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "" {
+		return errors.New("missing download URL host")
+	}
+	hosts := m.allowedDownloadHosts
+	if hosts == nil {
+		hosts = defaultAllowedDownloadHosts
+	}
+	if !hosts[host] {
+		return fmt.Errorf("disallowed download host %q", host)
+	}
+	return nil
+}
+
+func (m *Manager) newDownloadClient() *http.Client {
+	var transport http.RoundTripper
+	if m.client != nil {
+		transport = m.client.Transport
+	}
+	return &http.Client{
+		Timeout:   5 * time.Minute,
+		Transport: transport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return errors.New("too many redirects")
+			}
+			if len(via) > 0 && strings.EqualFold(via[len(via)-1].URL.Scheme, "https") && !strings.EqualFold(req.URL.Scheme, "https") {
+				return fmt.Errorf("blocked HTTPS to %s downgrade redirect", req.URL.Scheme)
+			}
+			if err := m.validateDownloadURL(req.URL.String()); err != nil {
+				return fmt.Errorf("blocked redirect: %w", err)
+			}
+			return nil
+		},
+	}
 }
 
 func (m *Manager) fetchRelease(endpoint, wantAsset string) (latest, releaseURL, assetURL, checksumsURL string, err error) {
@@ -282,19 +358,38 @@ func (m *Manager) Apply() error {
 }
 
 func (m *Manager) downloadAndVerify(st Status) (string, error) {
-	dlClient := &http.Client{Timeout: 5 * time.Minute}
+	if st.AssetName == "" || filepath.Base(st.AssetName) != st.AssetName || strings.ContainsAny(st.AssetName, `/\`) {
+		return "", errors.New("invalid update asset name")
+	}
+	if strings.TrimSpace(st.ChecksumsURL) == "" {
+		return "", errors.New("checksums URL is required (fail-closed)")
+	}
+	if err := m.validateDownloadURL(st.ChecksumsURL); err != nil {
+		return "", fmt.Errorf("checksums URL rejected: %w", err)
+	}
+	if err := m.validateDownloadURL(st.AssetURL); err != nil {
+		return "", fmt.Errorf("asset URL rejected: %w", err)
+	}
 
-	// 1. Fetch expected SHA-256 if SHA256SUMS.txt is published
-	var expectedHash string
-	if st.ChecksumsURL != "" {
-		if cResp, err := dlClient.Get(st.ChecksumsURL); err == nil {
-			body, _ := io.ReadAll(io.LimitReader(cResp.Body, 1<<20))
-			cResp.Body.Close()
-			if cResp.StatusCode == http.StatusOK {
-				sums := parseSHA256Sums(string(body))
-				expectedHash = sums[st.AssetName]
-			}
-		}
+	dlClient := m.newDownloadClient()
+
+	// 1. Fetch expected SHA-256 from SHA256SUMS.txt (strictly fail-closed)
+	cResp, err := dlClient.Get(st.ChecksumsURL)
+	if err != nil {
+		return "", fmt.Errorf("fetch checksums: %w", err)
+	}
+	body, readErr := io.ReadAll(io.LimitReader(cResp.Body, 1<<20))
+	cResp.Body.Close()
+	if readErr != nil {
+		return "", fmt.Errorf("read checksums: %w", readErr)
+	}
+	if cResp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("checksums HTTP %d", cResp.StatusCode)
+	}
+	sums := parseSHA256Sums(string(body))
+	expectedHash := sums[st.AssetName]
+	if !isHexSHA256(expectedHash) {
+		return "", fmt.Errorf("missing SHA-256 checksum entry for %s", st.AssetName)
 	}
 
 	// 2. Download installer asset to temp file
@@ -314,22 +409,29 @@ func (m *Manager) downloadAndVerify(st Status) (string, error) {
 	assetPath := filepath.Join(tmpDir, st.AssetName)
 	f, err := os.Create(assetPath)
 	if err != nil {
+		_ = os.RemoveAll(tmpDir)
 		return "", err
 	}
 	hasher := sha256.New()
-	_, copyErr := io.Copy(io.MultiWriter(f, hasher), io.LimitReader(resp.Body, maxDownloadBytes))
+	n, copyErr := io.Copy(io.MultiWriter(f, hasher), io.LimitReader(resp.Body, maxDownloadBytes+1))
 	closeErr := f.Close()
 	if copyErr != nil {
+		_ = os.RemoveAll(tmpDir)
 		return "", fmt.Errorf("save update: %w", copyErr)
 	}
 	if closeErr != nil {
+		_ = os.RemoveAll(tmpDir)
 		return "", closeErr
 	}
+	if n > maxDownloadBytes {
+		_ = os.RemoveAll(tmpDir)
+		return "", errors.New("update download exceeds size limit")
+	}
 
-	// 3. Verify SHA-256 checksum
+	// 3. Verify SHA-256 checksum (fail-closed)
 	m.setState("verifying", "")
 	actualHash := hex.EncodeToString(hasher.Sum(nil))
-	if expectedHash != "" && actualHash != expectedHash {
+	if actualHash != expectedHash {
 		_ = os.RemoveAll(tmpDir)
 		return "", fmt.Errorf("checksum mismatch: expected %s, got %s", expectedHash[:12], actualHash[:12])
 	}
@@ -372,38 +474,93 @@ func resolveMacAppBundlePath() string {
 	return "/Applications/PhotoDew Agent.app"
 }
 
-func (m *Manager) installAndRelaunch(assetPath string) error {
-	switch m.goos {
-	case "darwin":
-		targetApp := resolveMacAppBundlePath()
-		pid := os.Getpid()
-		scriptPath := filepath.Join(filepath.Dir(assetPath), "apply-update.sh")
-		script := fmt.Sprintf(`#!/bin/sh
-set -e
-PID=%d
-DMG=%q
-TARGET=%q
-MOUNT_DIR="$(mktemp -d /tmp/photodew-upd-XXXXXX)"
+const macApplyScript = `set -eu
+MOUNT_DIR="$1"
+APP_PATH="$2"
+TARGET="$3"
+PID="$4"
+DMG="$5"
+CLEANUP_DIR="$6"
+
+cleanup() {
+  hdiutil detach "$MOUNT_DIR" -quiet 2>/dev/null || hdiutil detach -force "$MOUNT_DIR" -quiet 2>/dev/null || true
+  rmdir "$MOUNT_DIR" 2>/dev/null || true
+  if [ -n "$CLEANUP_DIR" ] && [ -d "$CLEANUP_DIR" ]; then
+    rm -rf "$CLEANUP_DIR"
+  fi
+}
+trap cleanup EXIT
+
 hdiutil attach -nobrowse -readonly -quiet -mountpoint "$MOUNT_DIR" "$DMG"
-# Wait for current process to exit (up to 15s)
+
 i=0
 while kill -0 "$PID" 2>/dev/null && [ "$i" -lt 30 ]; do
   sleep 0.5
   i=$((i + 1))
 done
-if [ -d "$MOUNT_DIR/PhotoDew Agent.app" ]; then
-  rm -rf "$TARGET"
-  ditto "$MOUNT_DIR/PhotoDew Agent.app" "$TARGET"
+
+if [ ! -d "$APP_PATH" ]; then
+  exit 1
 fi
-hdiutil detach "$MOUNT_DIR" -quiet || hdiutil detach -force "$MOUNT_DIR" -quiet || true
-rmdir "$MOUNT_DIR" 2>/dev/null || true
+
+NEW_PATH="${TARGET}.new"
+BAK_PATH="${TARGET}.bak"
+rm -rf "$NEW_PATH" "$BAK_PATH"
+ditto "$APP_PATH" "$NEW_PATH"
+
+if [ -e "$TARGET" ]; then
+  mv "$TARGET" "$BAK_PATH"
+fi
+if ! mv "$NEW_PATH" "$TARGET"; then
+  if [ -e "$BAK_PATH" ] && [ ! -e "$TARGET" ]; then
+    mv "$BAK_PATH" "$TARGET" || true
+  fi
+  rm -rf "$NEW_PATH"
+  exit 1
+fi
+rm -rf "$BAK_PATH"
 open -n "$TARGET"
-rm -rf %q
-`, pid, assetPath, targetApp, filepath.Dir(assetPath))
-		if err := os.WriteFile(scriptPath, []byte(script), 0o700); err != nil {
+`
+
+const linuxApplyScript = `set -eu
+PID="$1"
+NEW_BIN="$2"
+TARGET_EXE="$3"
+CLEANUP_DIR="$4"
+
+i=0
+while kill -0 "$PID" 2>/dev/null && [ "$i" -lt 30 ]; do
+  sleep 0.5
+  i=$((i + 1))
+done
+mv -f "$NEW_BIN" "$TARGET_EXE"
+chmod +x "$TARGET_EXE"
+nohup "$TARGET_EXE" >/dev/null 2>&1 &
+if [ -n "$CLEANUP_DIR" ] && [ -d "$CLEANUP_DIR" ]; then
+  rm -rf "$CLEANUP_DIR"
+fi
+`
+
+func buildMacUpdateCommand(mountDir, appPath, targetPath string, pid int, dmgPath, cleanupDir string) *exec.Cmd {
+	return exec.Command("/bin/sh", "-c", macApplyScript, "--",
+		mountDir, appPath, targetPath, strconv.Itoa(pid), dmgPath, cleanupDir)
+}
+
+func buildLinuxUpdateCommand(pid int, newBin, targetExe, cleanupDir string) *exec.Cmd {
+	return exec.Command("/bin/sh", "-c", linuxApplyScript, "--",
+		strconv.Itoa(pid), newBin, targetExe, cleanupDir)
+}
+
+func (m *Manager) installAndRelaunch(assetPath string) error {
+	switch m.goos {
+	case "darwin":
+		targetApp := resolveMacAppBundlePath()
+		mountDir, err := os.MkdirTemp("", "photodew-upd-*")
+		if err != nil {
 			return err
 		}
-		cmd := exec.Command("/bin/sh", scriptPath)
+		appPath := filepath.Join(mountDir, "PhotoDew Agent.app")
+		cmd := buildMacUpdateCommand(mountDir, appPath, targetApp, os.Getpid(), assetPath, filepath.Dir(assetPath))
 		return cmd.Start()
 
 	case "windows":
@@ -424,23 +581,7 @@ rm -rf %q
 		if _, err := os.Stat(newBin); err != nil {
 			return fmt.Errorf("missing binary in archive: %w", err)
 		}
-		scriptPath := filepath.Join(extractDir, "apply-update.sh")
-		script := fmt.Sprintf(`#!/bin/sh
-set -e
-PID=%d
-i=0
-while kill -0 "$PID" 2>/dev/null && [ "$i" -lt 30 ]; do
-  sleep 0.5
-  i=$((i + 1))
-done
-mv -f %q %q
-chmod +x %q
-nohup %q >/dev/null 2>&1 &
-rm -rf %q
-`, os.Getpid(), newBin, exe, exe, exe, extractDir)
-		if err := os.WriteFile(scriptPath, []byte(script), 0o700); err != nil {
-			return err
-		}
-		return exec.Command("/bin/sh", scriptPath).Start()
+		cmd := buildLinuxUpdateCommand(os.Getpid(), newBin, exe, extractDir)
+		return cmd.Start()
 	}
 }

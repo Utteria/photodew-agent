@@ -1220,7 +1220,7 @@ function setupDragDropAndImport() {
   const overlay = document.getElementById('drop-overlay');
   let dragDepth = 0;
 
-  ['import-font-btn-local', 'import-font-btn-catalog'].forEach((id) => {
+  ['import-fonts-local-btn', 'import-fonts-catalog-btn'].forEach((id) => {
     document.getElementById(id)?.addEventListener('click', () => {
       if (fileInput) {
         fileInput.value = '';

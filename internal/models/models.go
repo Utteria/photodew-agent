@@ -96,19 +96,26 @@ type activeDownload struct {
 	cancel context.CancelFunc
 }
 
+type verifiedModelEntry struct {
+	mtime  time.Time
+	size   int64
+	sha256 string
+}
+
 type Manager struct {
-	mu          sync.RWMutex
-	dir         string
-	baseURL     string
-	specs       []catalogSpec
-	byID        map[string]catalogSpec
-	client      *http.Client
-	jobs        map[string]*Job
-	active      map[string]*activeDownload
-	inferCancel map[string]context.CancelFunc
-	lastErr     map[string]string
-	onJobUpdate func(Job)
-	Artifacts   *ArtifactStore
+	mu            sync.RWMutex
+	dir           string
+	baseURL       string
+	specs         []catalogSpec
+	byID          map[string]catalogSpec
+	client        *http.Client
+	jobs          map[string]*Job
+	active        map[string]*activeDownload
+	inferCancel   map[string]context.CancelFunc
+	lastErr       map[string]string
+	verifiedCache map[string]verifiedModelEntry
+	onJobUpdate   func(Job)
+	Artifacts     *ArtifactStore
 }
 
 func defaultModelsDir() string {
@@ -130,17 +137,71 @@ func NewManager(dir string) *Manager {
 		byID[s.ID] = s
 	}
 	return &Manager{
-		dir:         dir,
-		baseURL:     DefaultBaseURL,
-		specs:       specs,
-		byID:        byID,
-		client:      &http.Client{Timeout: 10 * time.Minute},
-		jobs:        make(map[string]*Job),
-		active:      make(map[string]*activeDownload),
-		inferCancel: make(map[string]context.CancelFunc),
-		lastErr:     make(map[string]string),
-		Artifacts:   NewArtifactStore(),
+		dir:           dir,
+		baseURL:       DefaultBaseURL,
+		specs:         specs,
+		byID:          byID,
+		client:        &http.Client{Timeout: 10 * time.Minute},
+		jobs:          make(map[string]*Job),
+		active:        make(map[string]*activeDownload),
+		inferCancel:   make(map[string]context.CancelFunc),
+		lastErr:       make(map[string]string),
+		verifiedCache: make(map[string]verifiedModelEntry),
+		Artifacts:     NewArtifactStore(),
 	}
+}
+
+// verifyModelOnDisk verifies that modelPath matches spec.SHA256, caching
+// verified (mtime, size, sha256) tuples in memory to avoid redundant hashing.
+func (m *Manager) verifyModelOnDisk(spec catalogSpec, modelPath string) error {
+	expected := strings.ToLower(strings.TrimSpace(spec.SHA256))
+	if len(expected) != 64 {
+		return fmt.Errorf("model %s missing pinned SHA-256 checksum", spec.ID)
+	}
+	st, err := os.Stat(modelPath)
+	if err != nil {
+		return err
+	}
+	if st.IsDir() || st.Size() == 0 {
+		return fmt.Errorf("model %s is not a valid file", spec.ID)
+	}
+
+	m.mu.RLock()
+	cached, ok := m.verifiedCache[spec.ID]
+	m.mu.RUnlock()
+	if ok && cached.size == st.Size() && cached.mtime.Equal(st.ModTime()) && cached.sha256 == expected {
+		return nil
+	}
+
+	f, err := os.Open(modelPath)
+	if err != nil {
+		return err
+	}
+	hasher := sha256.New()
+	_, copyErr := io.Copy(hasher, f)
+	closeErr := f.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	got := hex.EncodeToString(hasher.Sum(nil))
+	if got != expected {
+		return fmt.Errorf("model %s on-disk SHA-256 mismatch: expected %s, got %s", spec.ID, expected[:12], got[:12])
+	}
+
+	m.mu.Lock()
+	if m.verifiedCache == nil {
+		m.verifiedCache = make(map[string]verifiedModelEntry)
+	}
+	m.verifiedCache[spec.ID] = verifiedModelEntry{
+		mtime:  st.ModTime(),
+		size:   st.Size(),
+		sha256: got,
+	}
+	m.mu.Unlock()
+	return nil
 }
 
 func (m *Manager) SetOnJobUpdate(fn func(Job)) {
@@ -325,18 +386,35 @@ func (m *Manager) runDownload(ctx context.Context, spec catalogSpec, jobID strin
 		return
 	}
 
+	if strings.TrimSpace(spec.SHA256) == "" {
+		fail("CHECKSUM_MISSING", "model missing pinned SHA-256 checksum")
+		return
+	}
+
 	hasher := sha256.New()
 	total := spec.Bytes
 	if resp.ContentLength > 0 {
 		total = resp.ContentLength
 	}
+	maxAllowed := spec.Bytes + (1 << 20)
+	if maxAllowed <= 0 {
+		maxAllowed = 256 << 20
+	}
+	limitedBody := io.LimitReader(resp.Body, maxAllowed+1)
 	buf := make([]byte, 64*1024)
 	var written int64
 	var lastUpdate time.Time
 
 	for {
-		n, rErr := resp.Body.Read(buf)
+		n, rErr := limitedBody.Read(buf)
 		if n > 0 {
+			written += int64(n)
+			if written > maxAllowed {
+				f.Close()
+				_ = os.Remove(tmpPath)
+				fail("SIZE_LIMIT_EXCEEDED", fmt.Sprintf("model download exceeds size limit (%d bytes)", maxAllowed))
+				return
+			}
 			if _, wErr := f.Write(buf[:n]); wErr != nil {
 				f.Close()
 				_ = os.Remove(tmpPath)
@@ -344,7 +422,6 @@ func (m *Manager) runDownload(ctx context.Context, spec catalogSpec, jobID strin
 				return
 			}
 			_, _ = hasher.Write(buf[:n])
-			written += int64(n)
 			if total > 0 && time.Since(lastUpdate) > 120*time.Millisecond {
 				prog := float64(written) / float64(total)
 				if prog > 0.99 {
@@ -376,7 +453,7 @@ func (m *Manager) runDownload(ctx context.Context, spec catalogSpec, jobID strin
 	}
 
 	gotHash := hex.EncodeToString(hasher.Sum(nil))
-	if spec.SHA256 != "" && !strings.EqualFold(gotHash, spec.SHA256) {
+	if !strings.EqualFold(gotHash, spec.SHA256) {
 		_ = os.Remove(tmpPath)
 		fail("CHECKSUM_MISMATCH", fmt.Sprintf("SHA-256 mismatch: expected %s, got %s", spec.SHA256[:12], gotHash[:12]))
 		return
@@ -400,6 +477,7 @@ func (m *Manager) runDownload(ctx context.Context, spec catalogSpec, jobID strin
 		delete(m.active, spec.ID)
 	}
 	delete(m.lastErr, spec.ID)
+	delete(m.verifiedCache, spec.ID)
 	m.mu.Unlock()
 	if cp.ID != "" {
 		m.emitJob(cp)
@@ -458,6 +536,7 @@ func (m *Manager) Remove(modelID string) (bool, error) {
 		delete(m.active, modelID)
 	}
 	delete(m.lastErr, modelID)
+	delete(m.verifiedCache, modelID)
 	dst := m.modelPath(spec)
 	m.mu.Unlock()
 

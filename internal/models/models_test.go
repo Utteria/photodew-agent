@@ -2,13 +2,19 @@
 package models
 
 import (
+	"archive/tar"
+	"archive/zip"
 	"bytes"
+	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -227,5 +233,196 @@ func TestRealLocalONNXInferenceFromR2(t *testing.T) {
 	maskArt, ok := m.Artifacts.Get(res.ArtifactID)
 	if !ok || len(maskArt.Data) != w*h {
 		t.Fatalf("expected %d-byte mask artifact, got ok=%v len=%d", w*h, ok, len(maskArt.Data))
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func buildTestTgz(t *testing.T, entries map[string][]byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gw)
+	for name, content := range entries {
+		hdr := &tar.Header{
+			Name:     name,
+			Mode:     0o755,
+			Size:     int64(len(content)),
+			Typeflag: tar.TypeReg,
+		}
+		if err := tw.WriteHeader(hdr); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write(content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestRuntimeDownloadSHA256MismatchAborts(t *testing.T) {
+	// Verify all supported platforms have pinned 64-hex SHA-256 digests
+	for _, plat := range []string{"darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "win-x64", "win-arm64"} {
+		h := runtimeSHA256[plat]
+		if len(h) != 64 {
+			t.Fatalf("expected 64-char SHA-256 for %s, got %q", plat, h)
+		}
+	}
+
+	tamperedTgz := buildTestTgz(t, map[string][]byte{
+		"onnxruntime-osx-arm64-1.23.1/lib/libonnxruntime.1.23.1.dylib": []byte("tampered-dylib-bytes"),
+	})
+
+	m := NewManager(t.TempDir())
+	m.client = &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(bytes.NewReader(tamperedTgz)),
+				Header:     make(http.Header),
+			}, nil
+		}),
+	}
+	spec, err := platformSpecFor("darwin", "arm64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	destDir := filepath.Join(t.TempDir(), "rt")
+	if err := os.MkdirAll(destDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.downloadAndExtractRuntime(context.Background(), spec, destDir); err == nil {
+		t.Fatal("expected runtime download with mismatched SHA-256 to fail closed")
+	}
+	if _, err := os.Stat(filepath.Join(destDir, spec.primaryLib)); !os.IsNotExist(err) {
+		t.Fatalf("tampered runtime library must not be extracted into destDir, stat err=%v", err)
+	}
+}
+
+func TestRuntimeExtract256MiBCapAndZipSlip(t *testing.T) {
+	spec, err := platformSpecFor("darwin", "arm64")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Tar-slip path traversal must be rejected
+	slipTgz := buildTestTgz(t, map[string][]byte{
+		"../libonnxruntime.1.23.1.dylib": []byte("evil-dylib"),
+	})
+	slipPath := filepath.Join(t.TempDir(), "slip.tgz")
+	if err := os.WriteFile(slipPath, slipTgz, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := extractRuntimeTgz(slipPath, spec, t.TempDir()); err == nil {
+		t.Fatal("expected tar-slip archive entry to be rejected")
+	}
+
+	// 2. 256 MiB total extracted byte cap in tgz (compressible zero bomb: 260 MiB)
+	bombPath := filepath.Join(t.TempDir(), "bomb.tgz")
+	bf, err := os.Create(bombPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gw, _ := gzip.NewWriterLevel(bf, gzip.BestSpeed)
+	tw := tar.NewWriter(gw)
+	const bombSize = 260 << 20
+	if err := tw.WriteHeader(&tar.Header{
+		Name:     "onnxruntime/lib/libonnxruntime.1.23.1.dylib",
+		Mode:     0o755,
+		Size:     bombSize,
+		Typeflag: tar.TypeReg,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	zeroChunk := make([]byte, 1<<20)
+	for i := 0; i < 260; i++ {
+		if _, err := tw.Write(zeroChunk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = tw.Close()
+	_ = gw.Close()
+	_ = bf.Close()
+
+	destDir := t.TempDir()
+	if err := extractRuntimeTgz(bombPath, spec, destDir); err == nil {
+		t.Fatal("expected >256 MiB runtime tgz archive to be rejected")
+	}
+
+	// 3. Zip-slip & 256 MiB cap in zip
+	winSpec, err := platformSpecFor("windows", "amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	zipSlipPath := filepath.Join(t.TempDir(), "slip.zip")
+	zf, err := os.Create(zipSlipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(zf)
+	wEntry, _ := zw.Create("../onnxruntime.dll")
+	_, _ = wEntry.Write([]byte("evil"))
+	_ = zw.Close()
+	_ = zf.Close()
+	if err := extractRuntimeZip(zipSlipPath, winSpec, t.TempDir()); err == nil {
+		t.Fatal("expected zip-slip runtime archive to be rejected")
+	}
+}
+
+func TestTamperedOnDiskModelRejectedBeforeInference(t *testing.T) {
+	dir := t.TempDir()
+	m := NewManager(dir)
+	// Write tampered bytes to on-disk u2netp.onnx
+	if err := os.WriteFile(filepath.Join(dir, "u2netp.onnx"), []byte("tampered-onnx-bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rgba := make([]byte, 4*4*4)
+	meta, err := m.Artifacts.PutRGBA(rgba, 4, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := m.StartInfer("u2netp", meta.ArtifactID)
+	if err == nil {
+		m.CancelJob(j.ID)
+		t.Fatalf("expected StartInfer to reject tampered on-disk .onnx model before inference")
+	}
+	if !strings.Contains(strings.ToLower(err.Error()), "sha-256") && !strings.Contains(strings.ToLower(err.Error()), "checksum") {
+		t.Fatalf("expected checksum error for tampered on-disk model, got: %v", err)
+	}
+}
+
+func TestModelDownloadEnforcesSizeLimit(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		chunk := bytes.Repeat([]byte("A"), 256*1024)
+		// Stream 2 MiB for a spec whose declared size is 16 bytes (cap = 16 + 1 MiB)
+		for i := 0; i < 8; i++ {
+			_, _ = w.Write(chunk)
+		}
+	}))
+	defer ts.Close()
+
+	m := NewManager(t.TempDir())
+	m.baseURL = ts.URL + "/"
+	m.client = ts.Client()
+	spec := m.byID["u2netp"]
+	spec.Bytes = 16
+	m.byID["u2netp"] = spec
+	m.specs[0] = spec
+
+	j, err := m.StartDownload("u2netp", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j = waitJobDone(t, m, j.ID)
+	if j.State != "failed" || j.Error == nil || j.Error.Code != "SIZE_LIMIT_EXCEEDED" {
+		t.Fatalf("expected SIZE_LIMIT_EXCEEDED failure, got %+v", j)
 	}
 }

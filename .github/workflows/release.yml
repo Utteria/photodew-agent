@@ -86,11 +86,17 @@ jobs:
           mkdir -p "$APP_DIR/Contents/Frameworks"
           ORT_VER="1.23.1"
           ORT_ARCH="${{ matrix.goarch }}"
-          if [ "$ORT_ARCH" = "amd64" ]; then ORT_ARCH="x86_64"; fi
+          if [ "$ORT_ARCH" = "amd64" ]; then
+            ORT_ARCH="x86_64"
+            ORT_SHA256="06a105c0936accea5ad26ef9b835d3cfb76387e98075c652219d479362ab5ab9"
+          else
+            ORT_SHA256="24b9d8ad4b45e481d36cd24f766d4f257834dd0254d168c11c5cb8103b2ab7b6"
+          fi
           ORT_TGZ="onnxruntime-osx-${ORT_ARCH}-${ORT_VER}.tgz"
           echo "Bundling ONNX Runtime (${ORT_TGZ}) into Frameworks..."
           curl -fsSL --retry 3 "https://downloads.photodew.com/runtime/v${ORT_VER}/${ORT_TGZ}" -o "$RUNNER_TEMP/${ORT_TGZ}" || \
             curl -fsSL --retry 3 "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VER}/${ORT_TGZ}" -o "$RUNNER_TEMP/${ORT_TGZ}"
+          echo "${ORT_SHA256}  $RUNNER_TEMP/${ORT_TGZ}" | shasum -a 256 -c -
           mkdir -p "$RUNNER_TEMP/ort-extract"
           tar -xzf "$RUNNER_TEMP/${ORT_TGZ}" -C "$RUNNER_TEMP/ort-extract"
           ORT_DYLIB="$(find "$RUNNER_TEMP/ort-extract" -type f -name 'libonnxruntime.*.dylib' | head -n 1)"
@@ -176,7 +182,12 @@ jobs:
               echo "::warning::Notarization secrets incomplete; skipping notarytool"
             fi
           fi
-          tar -czf "dist/PhotoDew-Agent-macos-${{ matrix.goarch }}.tar.gz" -C "$APP_PATH/Contents/MacOS" photodew-agent
+          TAR_STAGE="$RUNNER_TEMP/macos-tar-stage"
+          rm -rf "$TAR_STAGE"
+          mkdir -p "$TAR_STAGE"
+          cp "$APP_PATH/Contents/MacOS/photodew-agent" "$TAR_STAGE/photodew-agent"
+          cp "$APP_PATH/Contents/Frameworks/libonnxruntime.dylib" "$TAR_STAGE/libonnxruntime.dylib"
+          tar -czf "dist/PhotoDew-Agent-macos-${{ matrix.goarch }}.tar.gz" -C "$TAR_STAGE" photodew-agent libonnxruntime.dylib
       - uses: actions/upload-artifact@v4
         with:
           name: macos-${{ matrix.goarch }}
@@ -207,12 +218,17 @@ jobs:
           go build -tags production -trimpath -ldflags="-H windowsgui -s -w" -o "dist/photodew-agent.exe" ./cmd/photodew-agent
           $ortVer = "1.23.1"
           $ortArch = if ("${{ matrix.goarch }}" -eq "amd64") { "x64" } else { "arm64" }
+          $ortSha256 = if ("${{ matrix.goarch }}" -eq "amd64") { "d57817ee1e1aec8a7b4973ded0536f9be19ce0aa2152ff06a07952ed44790ed7" } else { "1890c8b84791d796c49c4a615d0b746c0272fcca64da6be03d03952c2c1a495e" }
           $ortZip = "onnxruntime-win-$ortArch-$ortVer.zip"
           $ortZipPath = Join-Path $env:RUNNER_TEMP $ortZip
           try {
             Invoke-WebRequest -Uri "https://downloads.photodew.com/runtime/v$ortVer/$ortZip" -OutFile $ortZipPath -UseBasicParsing
           } catch {
             Invoke-WebRequest -Uri "https://github.com/microsoft/onnxruntime/releases/download/v$ortVer/$ortZip" -OutFile $ortZipPath -UseBasicParsing
+          }
+          $actualSha = (Get-FileHash -Path $ortZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha -ne $ortSha256) {
+            throw "ONNX Runtime SHA-256 mismatch for $ortZip: expected $ortSha256, got $actualSha"
           }
           $ortDir = Join-Path $env:RUNNER_TEMP "ort-win"
           Expand-Archive -Path $ortZipPath -DestinationPath $ortDir -Force
@@ -240,7 +256,6 @@ jobs:
           Source: "assets\icon.ico"; DestDir: "{app}"; Flags: ignoreversion
           [Icons]
           Name: "{group}\PhotoDew Agent"; Filename: "{app}\photodew-agent.exe"; IconFilename: "{app}\icon.ico"
-          Name: "{userstartup}\PhotoDew Agent"; Filename: "{app}\photodew-agent.exe"; Parameters: "--headless"; IconFilename: "{app}\icon.ico"
           [Run]
           Filename: "{app}\photodew-agent.exe"; Description: "Launch PhotoDew Agent"; Flags: nowait postinstall skipifsilent
           "@
@@ -285,10 +300,17 @@ jobs:
           go build -tags "production,webkit2_41" -trimpath -ldflags="-s -w" -o pkg/usr/local/bin/photodew-agent ./cmd/photodew-agent
           ORT_VER="1.23.1"
           ORT_ARCH="${{ matrix.goarch }}"
-          if [ "$ORT_ARCH" = "amd64" ]; then ORT_ARCH="x64"; else ORT_ARCH="aarch64"; fi
+          if [ "$ORT_ARCH" = "amd64" ]; then
+            ORT_ARCH="x64"
+            ORT_SHA256="ddb1f137cd9c662df971ae84f05f5873f0181bac9fdd99b1ea4d60362be72cb3"
+          else
+            ORT_ARCH="aarch64"
+            ORT_SHA256="263267fa063c1a86d755268f492eabbc62887542c4a9417a21d628219805061a"
+          fi
           ORT_TGZ="onnxruntime-linux-${ORT_ARCH}-${ORT_VER}.tgz"
           curl -fsSL --retry 3 "https://downloads.photodew.com/runtime/v${ORT_VER}/${ORT_TGZ}" -o "/tmp/${ORT_TGZ}" || \
             curl -fsSL --retry 3 "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VER}/${ORT_TGZ}" -o "/tmp/${ORT_TGZ}"
+          echo "${ORT_SHA256}  /tmp/${ORT_TGZ}" | sha256sum -c -
           mkdir -p /tmp/ort-linux
           tar -xzf "/tmp/${ORT_TGZ}" -C /tmp/ort-linux
           ORT_SO="$(find /tmp/ort-linux -type f -name 'libonnxruntime.so.*' | head -n 1)"
@@ -296,13 +318,19 @@ jobs:
           cp "$ORT_SO" pkg/usr/local/lib/photodew-agent/libonnxruntime.so
           chmod 755 pkg/usr/local/lib/photodew-agent/libonnxruntime.so
           cp assets/icon-512.png pkg/usr/share/icons/hicolor/512x512/apps/photodew-agent.png
-          tar -czf "dist/PhotoDew-Agent-linux-${{ matrix.goarch }}.tar.gz" -C pkg/usr/local/bin photodew-agent
+          TAR_STAGE="/tmp/linux-tar-stage"
+          rm -rf "$TAR_STAGE"
+          mkdir -p "$TAR_STAGE"
+          cp pkg/usr/local/bin/photodew-agent "$TAR_STAGE/photodew-agent"
+          cp pkg/usr/local/lib/photodew-agent/libonnxruntime.so "$TAR_STAGE/libonnxruntime.so"
+          tar -czf "dist/PhotoDew-Agent-linux-${{ matrix.goarch }}.tar.gz" -C "$TAR_STAGE" photodew-agent libonnxruntime.so
           cat > pkg/DEBIAN/control <<EOF
           Package: photodew-agent
           Version: ${VERSION}
           Section: graphics
           Priority: optional
           Architecture: ${{ matrix.goarch }}
+          Depends: libgtk-3-0, libwebkit2gtk-4.1-0
           Maintainer: Utteria <hello@photodew.com>
           Description: Open-source local companion agent for PhotoDew (system fonts & local resources)
           EOF
