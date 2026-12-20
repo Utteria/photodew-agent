@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://photodew.com/schemas/contract-v1/extension-handoff-v1.schema.json",
+  "title": "PhotoDew Chrome Extension v0.2.0 Handoff Protocol v1 Contract",
+  "description": "MIT-licensed shared contract governing zero-upload local image handoff between PhotoDew Chrome Extension v0.2.0 and PhotoDew Web.",
+  "x-spdx-license-identifier": "MIT",
+  "x-contract": {
+    "protocolVersion": 1,
+    "extensionVersion": "0.2.0",
+    "hashFragmentPrefix": "#ext-handoff=",
+    "allowedOrigins": [
+      "https://photodew.com",
+      "https://www.photodew.com",
+      "https://beta.photodew.com"
+    ],
+    "disallowedQueryParams": [
+      "openUrl"
+    ],
+    "maxHandoffBytes": 8388608,
+    "chromeSessionQuotaBytes": 10485760,
+    "handoffTtlMs": 120000,
+    "deliveryRetryWindowMs": 15000,
+    "deliveryRetryIntervalMs": 250,
+    "rules": {
+      "cleanupBeforeSet": true,
+      "deleteSessionOnlyAfterAck": true,
+      "requireHashHandoffIdMatch": true,
+      "zeroByteServerUpload": true
+    }
+  },
+  "$defs": {
+    "AllowedOrigin": {
+      "type": "string",
+      "enum": [
+        "https://photodew.com",
+        "https://www.photodew.com",
+        "https://beta.photodew.com"
+      ]
+    },
+    "HandoffId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{8,128}$"
+    },
+    "HandoffHashFragment": {
+      "type": "string",
+      "pattern": "^#ext-handoff=[A-Za-z0-9_-]{8,128}$"
+    },
+    "ExtensionErrorCode": {
+      "type": "string",
+      "enum": [
+        "QUOTA_EXCEEDED",
+        "IMAGE_TOO_LARGE",
+        "FETCH_FAILED",
+        "CANVAS_TAINTED",
+        "INVALID_ORIGIN",
+        "HANDOFF_NOT_FOUND",
+        "HANDOFF_EXPIRED",
+        "HANDOFF_TIMEOUT",
+        "CAPTURE_FAILED",
+        "RESTRICTED_TAB",
+        "INVALID_MESSAGE",
+        "STORAGE_ERROR"
+      ]
+    },
+    "HandoffPayload": {
+      "type": "object",
+      "required": ["bytesBase64", "mimeType", "filename", "createdAt"],
+      "properties": {
+        "bytesBase64": { "type": "string", "minLength": 1 },
+        "mimeType": { "type": "string", "pattern": "^image/[a-zA-Z0-9.+-]+$" },
+        "filename": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "createdAt": { "type": "integer", "minimum": 0 },
+        "byteLength": { "type": "integer", "minimum": 1, "maximum": 8388608 }
+      },
+      "additionalProperties": false
+    },
+    "OpenImageMessage": {
+      "type": "object",
+      "description": "Window postMessage delivered from content-handoff.js to PhotoDew Web.",
+      "required": ["type", "version", "handoffId", "filename", "mimeType", "bytes"],
+      "properties": {
+        "type": { "type": "string", "const": "photodew:open-image" },
+        "version": { "type": "integer", "const": 1 },
+        "handoffId": { "$ref": "#/$defs/HandoffId" },
+        "filename": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "mimeType": { "type": "string", "pattern": "^image/[a-zA-Z0-9.+-]+$" },
+        "bytes": {
+          "description": "Raw image bytes transferred as Uint8Array in window.postMessage (<= 8 MiB).",
+          "oneOf": [
+            { "type": "object" },
+            { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 255 } }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "OpenImageAckMessage": {
+      "type": "object",
+      "description": "Window postMessage sent from PhotoDew Web back to content-handoff.js after accepting the handoff.",
+      "required": ["type", "handoffId"],
+      "properties": {
+        "type": { "type": "string", "const": "photodew:open-image-ack" },
+        "handoffId": { "$ref": "#/$defs/HandoffId" }
+      },
+      "additionalProperties": false
+    },
+    "ConsumeHandoffRequest": {
+      "type": "object",
+      "description": "chrome.runtime message from content-handoff.js to service worker to read (without deleting) a pending handoff.",
+      "required": ["type", "handoffId"],
+      "properties": {
+        "type": { "type": "string", "const": "photodew:consume-handoff" },
+        "handoffId": { "$ref": "#/$defs/HandoffId" }
+      },
+      "additionalProperties": false
+    },
+    "ConsumeHandoffResponse": {
+      "type": "object",
+      "required": ["ok"],
+      "properties": {
+        "ok": { "type": "boolean" },
+        "payload": {
+          "oneOf": [
+            { "$ref": "#/$defs/HandoffPayload" },
+            { "type": "null" }
+          ]
+        },
+        "errorCode": { "$ref": "#/$defs/ExtensionErrorCode" }
+      },
+      "additionalProperties": false
+    },
+    "AckHandoffRequest": {
+      "type": "object",
+      "description": "chrome.runtime message from content-handoff.js to service worker after Web ACK to delete the handoff from chrome.storage.session.",
+      "required": ["type", "handoffId"],
+      "properties": {
+        "type": { "type": "string", "const": "photodew:ack-handoff" },
+        "handoffId": { "$ref": "#/$defs/HandoffId" }
+      },
+      "additionalProperties": false
+    },
+    "AckHandoffResponse": {
+      "type": "object",
+      "required": ["ok"],
+      "properties": {
+        "ok": { "type": "boolean" },
+        "errorCode": { "$ref": "#/$defs/ExtensionErrorCode" }
+      },
+      "additionalProperties": false
+    },
+    "CaptureActiveTabRequest": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "type": "string", "const": "photodew:capture-active-tab" }
+      },
+      "additionalProperties": false
+    },
+    "CaptureActiveTabResponse": {
+      "type": "object",
+      "required": ["ok"],
+      "properties": {
+        "ok": { "type": "boolean" },
+        "errorCode": { "$ref": "#/$defs/ExtensionErrorCode" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

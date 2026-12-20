@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -49,7 +50,7 @@ type FileEntry struct {
 	Name         string `json:"name"`
 	SizeBytes    int64  `json:"sizeBytes"`
 	ModifiedAt   string `json:"modifiedAt"`
-	VersionCount int    `json:"versionCount,omitempty"`
+	VersionCount int    `json:"versionCount"`
 }
 
 // VersionRecord represents one immutable snapshot of a saved workspace file.
@@ -70,10 +71,11 @@ type historyIndex struct {
 }
 
 type Manager struct {
-	mu         sync.RWMutex
-	historyMu  sync.Mutex
-	configPath string
-	roots      []Root
+	mu                sync.RWMutex
+	historyMu         sync.Mutex
+	historyIndexReads atomic.Int64
+	configPath        string
+	roots             []Root
 }
 
 type persistedWorkspaces struct {
@@ -384,6 +386,7 @@ func (m *Manager) historyDir(rootPath string) string {
 }
 
 func (m *Manager) loadHistoryLocked(rootPath string) historyIndex {
+	m.historyIndexReads.Add(1)
 	idxPath := filepath.Join(m.historyDir(rootPath), "index.json")
 	data, err := os.ReadFile(idxPath)
 	if err != nil {
@@ -394,6 +397,32 @@ func (m *Manager) loadHistoryLocked(rootPath string) historyIndex {
 		return historyIndex{Files: make(map[string][]VersionRecord)}
 	}
 	return idx
+}
+
+// HistoryIndexReadCount returns the total number of times .photodew-history/index.json
+// has been loaded by this Manager (useful for verifying single-read efficiency).
+func (m *Manager) HistoryIndexReadCount() int64 {
+	return m.historyIndexReads.Load()
+}
+
+// VersionCounts loads .photodew-history/index.json once for the given workspace
+// directory (or authorized rootID) and returns a map of relPath -> version count.
+func (m *Manager) VersionCounts(dir string) map[string]int {
+	targetDir := strings.TrimSpace(dir)
+	if root, ok := m.findRoot(targetDir); ok {
+		targetDir = root.Path
+	}
+	if targetDir == "" {
+		return map[string]int{}
+	}
+	m.historyMu.Lock()
+	idx := m.loadHistoryLocked(targetDir)
+	m.historyMu.Unlock()
+	counts := make(map[string]int, len(idx.Files))
+	for relPath, versions := range idx.Files {
+		counts[relPath] = len(versions)
+	}
+	return counts
 }
 
 func (m *Manager) saveHistoryLocked(rootPath string, idx historyIndex) error {

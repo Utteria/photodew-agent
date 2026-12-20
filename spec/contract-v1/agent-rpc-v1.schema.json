@@ -1,0 +1,630 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://photodew.com/schemas/contract-v1/agent-rpc-v1.schema.json",
+  "title": "PhotoDew Local Agent Protocol v1 Contract",
+  "description": "MIT-licensed shared contract covering PhotoDew Go Agent v0.7.5 HTTP routes, JSON-RPC methods, headers, unified structured HTTP error envelope, capabilities, and SSE events.",
+  "x-spdx-license-identifier": "MIT",
+  "x-versioning": {
+    "protocolVersion": 1,
+    "agentVersion": "0.7.5",
+    "advertisedCapabilities": [
+      "fonts",
+      "icc",
+      "assets",
+      "workspace",
+      "models",
+      "ml"
+    ],
+    "unadvertisedFutureCapabilities": [
+      "ml.v2",
+      "fonts.metrics",
+      "fonts.preview",
+      "entitlement"
+    ],
+    "rules": {
+      "breakingChangeRequiresMajorProtocolBump": true,
+      "clientsMustGateOptionalFeaturesByCapabilities": true
+    }
+  },
+  "x-auth": {
+    "defaultAllowedOrigins": [
+      "https://photodew.com",
+      "https://www.photodew.com",
+      "https://beta.photodew.com"
+    ],
+    "devAllowedOrigins": [
+      "http://localhost",
+      "http://127.0.0.1"
+    ],
+    "tokenHeaders": [
+      "Authorization",
+      "X-PhotoDew-Token",
+      "X-Photoia-Token"
+    ],
+    "tokenQueryParam": "token",
+    "unauthenticatedRpcMethods": [
+      "agent.hello",
+      "agent.pair",
+      "agent.ping",
+      "agent.fonts.list",
+      "agent.fonts.refresh",
+      "agent.icc.list",
+      "agent.icc.refresh",
+      "agent.models.list"
+    ],
+    "authenticatedRpcMethods": [
+      "agent.unpair",
+      "agent.assets.list",
+      "agent.assets.refresh",
+      "agent.workspace.roots",
+      "agent.workspace.list",
+      "agent.workspace.read",
+      "agent.workspace.write",
+      "agent.workspace.versions",
+      "agent.workspace.restore",
+      "agent.models.download",
+      "agent.models.remove",
+      "agent.model.infer",
+      "agent.jobs.get",
+      "agent.model.cancel"
+    ]
+  },
+  "x-headers": {
+    "request": {
+      "Authorization": {
+        "description": "Bearer pairing token header",
+        "format": "Bearer <token>"
+      },
+      "X-PhotoDew-Token": {
+        "description": "Preferred custom pairing token header"
+      },
+      "X-Photoia-Token": {
+        "description": "Legacy custom pairing token header alias"
+      },
+      "X-Photoia-Width": {
+        "description": "Positive integer image width for POST /artifacts"
+      },
+      "X-Photoia-Height": {
+        "description": "Positive integer image height for POST /artifacts"
+      }
+    },
+    "response": {
+      "X-Font-SHA256": {
+        "description": "Required 64-char lowercase hex SHA-256 checksum header on font mirror downloads (fail-closed)",
+        "pattern": "^[0-9a-f]{64}$"
+      },
+      "binarySecurityHeaders": {
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Disposition": "attachment"
+      },
+      "httpErrorContentType": "application/json; charset=utf-8"
+    }
+  },
+  "x-http-routes": {
+    "/api/*": {
+      "scope": "local-gui-only",
+      "routes": [
+        { "path": "/api/status", "methods": ["GET"] },
+        { "path": "/api/font-dirs", "methods": ["GET", "POST", "DELETE"] },
+        { "path": "/api/font-dirs/pick", "methods": ["POST"] },
+        { "path": "/api/fonts", "methods": ["GET", "POST"] },
+        { "path": "/api/fonts/import", "methods": ["POST"] },
+        { "path": "/api/downloads/recent", "methods": ["GET"] },
+        { "path": "/api/downloads/import", "methods": ["POST"] },
+        { "path": "/api/open-web", "methods": ["POST"] },
+        { "path": "/api/open-url", "methods": ["POST"] },
+        { "path": "/api/locale", "methods": ["GET", "POST"] },
+        { "path": "/api/update/check", "methods": ["GET"] },
+        { "path": "/api/update/apply", "methods": ["POST"] },
+        { "path": "/api/catalog", "methods": ["GET"] },
+        { "path": "/api/catalog/install", "methods": ["POST"] },
+        { "path": "/api/catalog/uninstall", "methods": ["POST"] },
+        { "path": "/api/icc", "methods": ["GET", "POST"] },
+        { "path": "/api/assets", "methods": ["GET", "POST"] },
+        { "path": "/api/asset-dirs", "methods": ["GET", "POST", "DELETE"] },
+        { "path": "/api/asset-dirs/pick", "methods": ["POST"] },
+        { "path": "/api/workspace-dirs", "methods": ["GET", "POST", "DELETE"] },
+        { "path": "/api/workspace-dirs/pick", "methods": ["POST"] },
+        { "path": "/api/workspace/files", "methods": ["GET"] },
+        { "path": "/api/workspace/versions", "methods": ["GET"] },
+        { "path": "/api/workspace/restore", "methods": ["POST"] },
+        { "path": "/api/models", "methods": ["GET", "DELETE"] },
+        { "path": "/api/models/download", "methods": ["POST"] },
+        { "path": "/api/models/cancel", "methods": ["POST"] }
+      ],
+      "errorSchema": "#/$defs/HttpErrorEnvelope"
+    },
+    "/rpc": {
+      "methods": ["POST", "OPTIONS"],
+      "cors": true,
+      "requestSchema": "#/$defs/RpcRequest",
+      "responseSchema": "#/$defs/RpcReply",
+      "httpErrorSchema": "#/$defs/HttpErrorEnvelope"
+    },
+    "/events": {
+      "methods": ["GET", "OPTIONS"],
+      "cors": true,
+      "authRequired": true,
+      "contentType": "text/event-stream",
+      "events": {
+        "ready": "#/$defs/SseReadyEventData",
+        "job": "#/$defs/Job"
+      },
+      "errorSchema": "#/$defs/HttpErrorEnvelope"
+    },
+    "/workspace/file": {
+      "methods": ["GET", "PUT", "OPTIONS"],
+      "cors": true,
+      "authRequired": true,
+      "putResponseSchema": "#/$defs/WorkspaceWriteResult",
+      "errorSchema": "#/$defs/HttpErrorEnvelope"
+    },
+    "/artifacts": {
+      "methods": ["POST", "OPTIONS"],
+      "cors": true,
+      "authRequired": true,
+      "requestContentTypes": ["image/x-rgba"],
+      "requiredHeaders": ["X-Photoia-Width", "X-Photoia-Height"],
+      "responseSchema": "#/$defs/ArtifactUploadResponse",
+      "errorSchema": "#/$defs/HttpErrorEnvelope"
+    },
+    "/artifacts/{artifactId}": {
+      "methods": ["GET", "OPTIONS"],
+      "cors": true,
+      "authRequired": true,
+      "errorSchema": "#/$defs/HttpErrorEnvelope"
+    },
+    "/fonts/{fontRef}": {
+      "methods": ["GET", "HEAD", "OPTIONS"],
+      "cors": true,
+      "authRequired": false,
+      "binarySecurityHeaders": true,
+      "errorSchema": "#/$defs/HttpErrorEnvelope"
+    },
+    "/icc/{profileRef}": {
+      "methods": ["GET", "HEAD", "OPTIONS"],
+      "cors": true,
+      "authRequired": false,
+      "binarySecurityHeaders": true,
+      "errorSchema": "#/$defs/HttpErrorEnvelope"
+    },
+    "/assets/{assetRef}": {
+      "methods": ["GET", "HEAD", "OPTIONS"],
+      "cors": true,
+      "authRequired": true,
+      "binarySecurityHeaders": true,
+      "errorSchema": "#/$defs/HttpErrorEnvelope"
+    },
+    "/models/{modelId}": {
+      "methods": ["GET", "HEAD", "OPTIONS"],
+      "cors": true,
+      "authRequired": false,
+      "binarySecurityHeaders": true,
+      "errorSchema": "#/$defs/HttpErrorEnvelope"
+    }
+  },
+  "$defs": {
+    "UpperSnakeCode": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]*$"
+    },
+    "Semver": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$"
+    },
+    "SHA256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "ErrorObject": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "$ref": "#/$defs/UpperSnakeCode" },
+        "message": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
+    "HttpErrorEnvelope": {
+      "type": "object",
+      "required": ["error"],
+      "properties": {
+        "error": { "$ref": "#/$defs/ErrorObject" }
+      }
+    },
+    "CapabilityId": {
+      "type": "string",
+      "enum": ["fonts", "icc", "assets", "workspace", "models", "ml"]
+    },
+    "CapabilityDescriptor": {
+      "type": "object",
+      "required": ["id", "available"],
+      "properties": {
+        "id": { "$ref": "#/$defs/CapabilityId" },
+        "available": { "type": "boolean" },
+        "reason": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "RpcMethod": {
+      "type": "string",
+      "enum": [
+        "agent.hello",
+        "agent.pair",
+        "agent.unpair",
+        "agent.ping",
+        "agent.fonts.list",
+        "agent.fonts.refresh",
+        "agent.icc.list",
+        "agent.icc.refresh",
+        "agent.assets.list",
+        "agent.assets.refresh",
+        "agent.workspace.roots",
+        "agent.workspace.list",
+        "agent.workspace.read",
+        "agent.workspace.write",
+        "agent.workspace.versions",
+        "agent.workspace.restore",
+        "agent.models.list",
+        "agent.models.download",
+        "agent.models.remove",
+        "agent.model.infer",
+        "agent.jobs.get",
+        "agent.model.cancel"
+      ]
+    },
+    "RpcRequest": {
+      "type": "object",
+      "required": ["id", "method"],
+      "properties": {
+        "id": { "type": "string" },
+        "method": { "$ref": "#/$defs/RpcMethod" },
+        "params": { "type": "object" }
+      },
+      "additionalProperties": false
+    },
+    "RpcReply": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string" },
+        "result": {},
+        "error": { "$ref": "#/$defs/ErrorObject" }
+      },
+      "additionalProperties": false
+    },
+    "HelloResult": {
+      "type": "object",
+      "required": ["agentVersion", "protocolVersion", "paired", "capabilities"],
+      "properties": {
+        "agentVersion": { "$ref": "#/$defs/Semver" },
+        "protocolVersion": { "type": "integer", "const": 1 },
+        "paired": { "type": "boolean" },
+        "capabilities": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/CapabilityDescriptor" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "PairParams": {
+      "type": "object",
+      "required": ["code"],
+      "properties": {
+        "code": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
+    "PairResult": {
+      "type": "object",
+      "required": ["token"],
+      "properties": {
+        "token": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
+    "UnpairResult": {
+      "type": "object",
+      "required": ["ok"],
+      "properties": {
+        "ok": { "type": "boolean", "const": true }
+      },
+      "additionalProperties": false
+    },
+    "PingResult": {
+      "type": "object",
+      "required": ["ok", "ts"],
+      "properties": {
+        "ok": { "type": "boolean", "const": true },
+        "ts": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "FontEntry": {
+      "type": "object",
+      "required": ["fontRef", "family", "style", "previewable", "format"],
+      "properties": {
+        "fontRef": { "type": "string", "minLength": 1 },
+        "family": { "type": "string", "minLength": 1 },
+        "style": { "type": "string" },
+        "postscriptName": { "type": ["string", "null"] },
+        "previewable": { "type": "boolean" },
+        "embeddable": { "type": ["boolean", "null"] },
+        "format": { "type": "string", "enum": ["ttf", "otf", "woff2", "woff"] }
+      },
+      "additionalProperties": false
+    },
+    "FontsListResult": {
+      "type": "object",
+      "required": ["fonts"],
+      "properties": {
+        "fonts": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/FontEntry" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ICCProfileEntry": {
+      "type": "object",
+      "required": ["profileRef", "name", "colorSpace", "deviceClass", "sizeBytes"],
+      "properties": {
+        "profileRef": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "colorSpace": { "type": "string", "minLength": 1 },
+        "deviceClass": { "type": "string", "minLength": 1 },
+        "sizeBytes": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "ICCListResult": {
+      "type": "object",
+      "required": ["profiles"],
+      "properties": {
+        "profiles": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ICCProfileEntry" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "AssetEntry": {
+      "type": "object",
+      "required": ["assetRef", "name", "kind", "ext", "sizeBytes", "folder"],
+      "properties": {
+        "assetRef": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "kind": { "type": "string", "enum": ["lut", "brush", "gradient", "pattern", "image"] },
+        "ext": { "type": "string", "minLength": 1 },
+        "sizeBytes": { "type": "integer", "minimum": 1 },
+        "folder": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "AssetsListParams": {
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "enum": ["all", "lut", "brush", "gradient", "pattern", "image", ""] }
+      },
+      "additionalProperties": false
+    },
+    "AssetsListResult": {
+      "type": "object",
+      "required": ["assets"],
+      "properties": {
+        "assets": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/AssetEntry" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "WorkspaceRoot": {
+      "type": "object",
+      "required": ["rootId", "name", "path"],
+      "properties": {
+        "rootId": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "path": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
+    "WorkspaceRootsResult": {
+      "type": "object",
+      "required": ["roots"],
+      "properties": {
+        "roots": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/WorkspaceRoot" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "WorkspaceFileEntry": {
+      "type": "object",
+      "required": ["rootId", "relPath", "name", "sizeBytes", "modifiedAt", "versionCount"],
+      "properties": {
+        "rootId": { "type": "string", "minLength": 1 },
+        "relPath": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "sizeBytes": { "type": "integer", "minimum": 0 },
+        "modifiedAt": { "type": "string", "format": "date-time" },
+        "versionCount": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "WorkspaceListParams": {
+      "type": "object",
+      "required": ["rootId"],
+      "properties": {
+        "rootId": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
+    "WorkspaceListResult": {
+      "type": "object",
+      "required": ["files"],
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/WorkspaceFileEntry" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "WorkspaceVersionRecord": {
+      "type": "object",
+      "required": ["versionId", "relPath", "sha256", "sizeBytes", "kind", "savedAt"],
+      "properties": {
+        "versionId": { "type": "string", "minLength": 1 },
+        "relPath": { "type": "string", "minLength": 1 },
+        "sha256": { "$ref": "#/$defs/SHA256Hex" },
+        "sizeBytes": { "type": "integer", "minimum": 0 },
+        "kind": { "type": "string", "enum": ["manual", "autosave", "restore"] },
+        "label": { "type": "string" },
+        "savedAt": { "type": "string", "format": "date-time" }
+      },
+      "additionalProperties": false
+    },
+    "WorkspaceReadResult": {
+      "type": "object",
+      "required": ["file", "dataBase64"],
+      "properties": {
+        "file": { "$ref": "#/$defs/WorkspaceFileEntry" },
+        "dataBase64": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "WorkspaceWriteResult": {
+      "type": "object",
+      "required": ["ok", "file", "version"],
+      "properties": {
+        "ok": { "type": "boolean", "const": true },
+        "file": { "$ref": "#/$defs/WorkspaceFileEntry" },
+        "version": { "$ref": "#/$defs/WorkspaceVersionRecord" }
+      },
+      "additionalProperties": false
+    },
+    "WorkspaceVersionsResult": {
+      "type": "object",
+      "required": ["versions"],
+      "properties": {
+        "versions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/WorkspaceVersionRecord" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "InputSize": {
+      "type": "object",
+      "required": ["width", "height"],
+      "properties": {
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "ModelInfo": {
+      "type": "object",
+      "required": ["id", "tier", "file", "url", "bytes", "sha256", "license", "input", "installed", "installedBytes", "licenseAccepted"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "tier": { "type": "string", "enum": ["fast", "quality"] },
+        "file": { "type": "string", "minLength": 1 },
+        "url": { "type": "string", "format": "uri" },
+        "bytes": { "type": "integer", "minimum": 1 },
+        "sha256": { "$ref": "#/$defs/SHA256Hex" },
+        "license": { "type": "string", "minLength": 1 },
+        "input": { "$ref": "#/$defs/InputSize" },
+        "installed": { "type": "boolean" },
+        "installedBytes": { "type": "integer", "minimum": 0 },
+        "licenseAccepted": { "type": "boolean" },
+        "downloading": { "type": "boolean" },
+        "progress": { "type": "number", "minimum": 0, "maximum": 1 },
+        "jobId": { "type": "string" },
+        "error": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "ModelsListResult": {
+      "type": "object",
+      "required": ["models"],
+      "properties": {
+        "models": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ModelInfo" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "InferResult": {
+      "type": "object",
+      "required": ["artifactId", "width", "height"],
+      "properties": {
+        "artifactId": { "type": "string", "minLength": 1 },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "Job": {
+      "type": "object",
+      "required": ["id", "kind", "state", "progress"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "kind": { "type": "string", "enum": ["model.download", "model.infer"] },
+        "state": { "type": "string", "enum": ["queued", "running", "completed", "failed", "cancelled"] },
+        "progress": { "type": "number", "minimum": 0, "maximum": 1 },
+        "error": { "$ref": "#/$defs/ErrorObject" },
+        "result": {},
+        "modelId": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "JobResultEnvelope": {
+      "type": "object",
+      "required": ["job"],
+      "properties": {
+        "job": { "$ref": "#/$defs/Job" }
+      },
+      "additionalProperties": false
+    },
+    "ModelRemoveResult": {
+      "type": "object",
+      "required": ["removed"],
+      "properties": {
+        "removed": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "ModelCancelResult": {
+      "type": "object",
+      "required": ["cancelled"],
+      "properties": {
+        "cancelled": { "type": "boolean" },
+        "job": { "$ref": "#/$defs/Job" }
+      },
+      "additionalProperties": false
+    },
+    "ArtifactUploadResponse": {
+      "type": "object",
+      "required": ["artifactId", "sha256", "bytes"],
+      "properties": {
+        "artifactId": { "type": "string", "minLength": 1 },
+        "sha256": { "$ref": "#/$defs/SHA256Hex" },
+        "bytes": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "SseReadyEventData": {
+      "type": "object",
+      "required": ["agentVersion"],
+      "properties": {
+        "agentVersion": { "$ref": "#/$defs/Semver" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

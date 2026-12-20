@@ -5,16 +5,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Utteria/photodew-agent/internal/assets"
 	"github.com/Utteria/photodew-agent/internal/fonts"
+	"github.com/Utteria/photodew-agent/internal/workspace"
 )
 
 func loopbackReq(method, path string, body *bytes.Buffer) *http.Request {
@@ -525,5 +528,284 @@ func TestDownloadsImportSymlinkEscapeRejected(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 for symlink escape out of Downloads, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+var upperSnakeRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
+
+func assertStructuredHTTPError(t *testing.T, label string, rec *httptest.ResponseRecorder, wantStatus int) {
+	t.Helper()
+	if rec.Code != wantStatus {
+		t.Fatalf("%s: expected HTTP %d, got %d (body=%q)", label, wantStatus, rec.Code, rec.Body.String())
+	}
+	ct := rec.Header().Get("Content-Type")
+	if !strings.HasPrefix(ct, "application/json") {
+		t.Fatalf("%s: expected Content-Type application/json; charset=utf-8, got %q (body=%q)", label, ct, rec.Body.String())
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+		t.Fatalf("%s: response is not valid JSON (%v): %q", label, err, rec.Body.String())
+	}
+	errRaw, ok := raw["error"]
+	if !ok {
+		t.Fatalf("%s: missing top-level error object in %q", label, rec.Body.String())
+	}
+	var env struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(errRaw, &env); err != nil {
+		t.Fatalf("%s: error field must be structured object {code,message}, not string/other (%v): %q", label, err, rec.Body.String())
+	}
+	if !upperSnakeRe.MatchString(env.Code) {
+		t.Fatalf("%s: error.code %q must be UPPER_SNAKE", label, env.Code)
+	}
+	if strings.TrimSpace(env.Message) == "" {
+		t.Fatalf("%s: error.message must be non-empty", label)
+	}
+}
+
+func TestStructuredHTTPErrorEnvelopes(t *testing.T) {
+	reg := fonts.NewRegistry()
+	srv := New("127.0.0.1:43123", "err-envelope-token", reg, nil)
+	srv.Workspace = workspace.NewManager(filepath.Join(t.TempDir(), "ws.json"))
+	h := srv.Handler()
+
+	type errCase struct {
+		name       string
+		method     string
+		target     string
+		host       string
+		origin     string
+		token      string
+		body       string
+		wantStatus int
+	}
+
+	cases := []errCase{
+		// Host & Origin guards
+		{name: "host-rejected", method: http.MethodGet, target: "/api/status", host: "evil.com:43123", wantStatus: http.StatusForbidden},
+		{name: "api-origin-rejected", method: http.MethodGet, target: "/api/status", origin: "https://photodew.com", wantStatus: http.StatusForbidden},
+		{name: "cors-origin-rejected", method: http.MethodGet, target: "/fonts/missing", origin: "https://evil.example.com", wantStatus: http.StatusForbidden},
+
+		// /workspace/file
+		{name: "ws-file-unauth", method: http.MethodGet, target: "/workspace/file?rootId=ws_x&relPath=a.psd", origin: "https://photodew.com", wantStatus: http.StatusUnauthorized},
+		{name: "ws-file-method", method: http.MethodPost, target: "/workspace/file?rootId=ws_x&relPath=a.psd", origin: "https://photodew.com", token: "err-envelope-token", wantStatus: http.StatusMethodNotAllowed},
+		{name: "ws-file-get-bad-root", method: http.MethodGet, target: "/workspace/file?rootId=ws_missing&relPath=a.psd", origin: "https://photodew.com", token: "err-envelope-token", wantStatus: http.StatusBadRequest},
+		{name: "ws-file-put-bad-root", method: http.MethodPut, target: "/workspace/file?rootId=ws_missing&relPath=a.psd", origin: "https://photodew.com", token: "err-envelope-token", body: "abc", wantStatus: http.StatusBadRequest},
+
+		// /artifacts and /artifacts/<id>
+		{name: "artifacts-unauth", method: http.MethodPost, target: "/artifacts", origin: "https://photodew.com", wantStatus: http.StatusUnauthorized},
+		{name: "artifacts-method", method: http.MethodGet, target: "/artifacts", origin: "https://photodew.com", token: "err-envelope-token", wantStatus: http.StatusMethodNotAllowed},
+		{name: "artifacts-bad-dims", method: http.MethodPost, target: "/artifacts", origin: "https://photodew.com", token: "err-envelope-token", wantStatus: http.StatusBadRequest},
+		{name: "artifacts-get-unauth", method: http.MethodGet, target: "/artifacts/art_missing", origin: "https://photodew.com", wantStatus: http.StatusUnauthorized},
+		{name: "artifacts-get-method", method: http.MethodPost, target: "/artifacts/art_missing", origin: "https://photodew.com", token: "err-envelope-token", wantStatus: http.StatusMethodNotAllowed},
+		{name: "artifacts-get-404", method: http.MethodGet, target: "/artifacts/art_missing", origin: "https://photodew.com", token: "err-envelope-token", wantStatus: http.StatusNotFound},
+
+		// /api/*
+		{name: "api-font-dirs-bad-json", method: http.MethodPost, target: "/api/font-dirs", body: "{bad", wantStatus: http.StatusBadRequest},
+		{name: "api-font-dirs-method", method: http.MethodPut, target: "/api/font-dirs", wantStatus: http.StatusMethodNotAllowed},
+		{name: "api-font-dirs-pick-unavail", method: http.MethodPost, target: "/api/font-dirs/pick", wantStatus: http.StatusNotImplemented},
+		{name: "api-open-url-non-https", method: http.MethodPost, target: "/api/open-url", body: `{"url":"http://example.com"}`, wantStatus: http.StatusBadRequest},
+		{name: "api-downloads-import-forbidden", method: http.MethodPost, target: "/api/downloads/import", body: `{"path":"/etc/passwd"}`, wantStatus: http.StatusForbidden},
+		{name: "api-ws-files-bad-root", method: http.MethodGet, target: "/api/workspace/files?rootId=ws_missing", wantStatus: http.StatusBadRequest},
+		{name: "api-models-dl-unknown", method: http.MethodPost, target: "/api/models/download", body: `{"modelId":"nope"}`, wantStatus: http.StatusBadRequest},
+
+		// Binary routes: /fonts/, /icc/, /assets/, /models/
+		{name: "fonts-404", method: http.MethodGet, target: "/fonts/f_missing", origin: "https://photodew.com", wantStatus: http.StatusNotFound},
+		{name: "fonts-405", method: http.MethodPost, target: "/fonts/f_missing", origin: "https://photodew.com", wantStatus: http.StatusMethodNotAllowed},
+		{name: "icc-404", method: http.MethodGet, target: "/icc/icc_missing", origin: "https://photodew.com", wantStatus: http.StatusNotFound},
+		{name: "icc-405", method: http.MethodPost, target: "/icc/icc_missing", origin: "https://photodew.com", wantStatus: http.StatusMethodNotAllowed},
+		{name: "assets-401", method: http.MethodGet, target: "/assets/ast_missing", origin: "https://photodew.com", wantStatus: http.StatusUnauthorized},
+		{name: "assets-404", method: http.MethodGet, target: "/assets/ast_missing", origin: "https://photodew.com", token: "err-envelope-token", wantStatus: http.StatusNotFound},
+		{name: "assets-405", method: http.MethodPost, target: "/assets/ast_missing", origin: "https://photodew.com", token: "err-envelope-token", wantStatus: http.StatusMethodNotAllowed},
+		{name: "models-404", method: http.MethodGet, target: "/models/unknown_model", origin: "https://photodew.com", wantStatus: http.StatusNotFound},
+		{name: "models-405", method: http.MethodPost, target: "/models/unknown_model", origin: "https://photodew.com", wantStatus: http.StatusMethodNotAllowed},
+
+		// /events
+		{name: "events-401", method: http.MethodGet, target: "/events", origin: "https://photodew.com", wantStatus: http.StatusUnauthorized},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var bodyReader *bytes.Reader
+			if tc.body != "" {
+				bodyReader = bytes.NewReader([]byte(tc.body))
+			} else {
+				bodyReader = bytes.NewReader(nil)
+			}
+			req := httptest.NewRequest(tc.method, "http://127.0.0.1:43123"+tc.target, bodyReader)
+			if tc.host != "" {
+				req.Host = tc.host
+			}
+			if tc.origin != "" {
+				req.Header.Set("Origin", tc.origin)
+			}
+			if tc.token != "" {
+				req.Header.Set("X-PhotoDew-Token", tc.token)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			assertStructuredHTTPError(t, tc.name, rec, tc.wantStatus)
+		})
+	}
+}
+
+func TestWorkspaceListVersionCountAndSingleIndexRead(t *testing.T) {
+	wsDir := t.TempDir()
+	reg := fonts.NewRegistry()
+	srv := New("127.0.0.1:43123", "ws-list-token", reg, nil)
+	srv.Workspace = workspace.NewManager(filepath.Join(t.TempDir(), "workspaces.json"))
+	root, err := srv.Workspace.AddRoot(wsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Create 12 files: 8 versioned (1..3 versions each) and 4 unversioned pre-existing files
+	wantCounts := map[string]int{}
+	for i := 0; i < 8; i++ {
+		rel := fmt.Sprintf("doc_%02d.psd", i)
+		versions := (i % 3) + 1
+		for v := 0; v < versions; v++ {
+			if _, _, err := srv.Workspace.WriteFileVersioned(root.RootID, rel, []byte(fmt.Sprintf("f%d-v%d", i, v)), "manual", "rev"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		wantCounts[rel] = versions
+	}
+	for i := 0; i < 4; i++ {
+		rel := fmt.Sprintf("raw_%02d.png", i)
+		if err := os.WriteFile(filepath.Join(wsDir, rel), []byte("raw-png"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		wantCounts[rel] = 0
+	}
+
+	type historyReadCounter interface {
+		HistoryIndexReadCount() int64
+	}
+	counter, hasCounter := any(srv.Workspace).(historyReadCounter)
+	if !hasCounter {
+		t.Fatal("expected workspace.Manager to expose HistoryIndexReadCount() for single-read verification")
+	}
+
+	h := srv.Handler()
+
+	// 1. JSON-RPC agent.workspace.list must populate versionCount on every entry using a single index.json read
+	beforeRPC := counter.HistoryIndexReadCount()
+	rpcBody := fmt.Sprintf(`{"id":"ws-list-1","method":"agent.workspace.list","params":{"rootId":%q}}`, root.RootID)
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:43123/rpc", strings.NewReader(rpcBody))
+	req.Header.Set("Origin", "https://photodew.com")
+	req.Header.Set("Authorization", "Bearer ws-list-token")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	readsRPC := counter.HistoryIndexReadCount() - beforeRPC
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("agent.workspace.list failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if readsRPC != 1 {
+		t.Fatalf("expected agent.workspace.list to read index.json once for 12 files, got %d reads", readsRPC)
+	}
+	var rpcResp struct {
+		Result struct {
+			Files []map[string]any `json:"files"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &rpcResp); err != nil {
+		t.Fatalf("decode agent.workspace.list: %v", err)
+	}
+	if len(rpcResp.Result.Files) != len(wantCounts) {
+		t.Fatalf("expected %d files, got %d", len(wantCounts), len(rpcResp.Result.Files))
+	}
+	for _, f := range rpcResp.Result.Files {
+		rel, _ := f["relPath"].(string)
+		vcRaw, present := f["versionCount"]
+		if !present {
+			t.Fatalf("agent.workspace.list entry %q missing versionCount field: %+v", rel, f)
+		}
+		gotVC := int(vcRaw.(float64))
+		if gotVC != wantCounts[rel] {
+			t.Fatalf("agent.workspace.list entry %q versionCount=%d, want %d", rel, gotVC, wantCounts[rel])
+		}
+	}
+
+	// 2. Local GUI /api/workspace/files must also use single-read VersionCounts (1 read, not 12)
+	beforeAPI := counter.HistoryIndexReadCount()
+	reqAPI := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:43123/api/workspace/files?rootId="+root.RootID, nil)
+	recAPI := httptest.NewRecorder()
+	h.ServeHTTP(recAPI, reqAPI)
+	readsAPI := counter.HistoryIndexReadCount() - beforeAPI
+
+	if recAPI.Code != http.StatusOK {
+		t.Fatalf("/api/workspace/files failed: %d %s", recAPI.Code, recAPI.Body.String())
+	}
+	if readsAPI != 1 {
+		t.Fatalf("expected /api/workspace/files to read index.json once for 12 files, got %d reads", readsAPI)
+	}
+}
+
+func TestAssetsRPCRequiresAuthFaultInjection(t *testing.T) {
+	assetDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(assetDir, "grade.cube"), []byte("LUT_3D_SIZE 17\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reg := fonts.NewRegistry()
+	srv := New("127.0.0.1:43123", "assets-auth-secret", reg, nil)
+	srv.Assets = assets.NewRegistry(filepath.Join(t.TempDir(), "assets.json"))
+	if _, err := srv.Assets.AddDir(assetDir); err != nil {
+		t.Fatal(err)
+	}
+	h := srv.Handler()
+
+	// Fault injection: unauthenticated agent.assets.list & agent.assets.refresh MUST fail with 401 AGENT_UNAUTHORIZED
+	for _, method := range []string{"agent.assets.list", "agent.assets.refresh"} {
+		body := fmt.Sprintf(`{"id":"unauth-%s","method":%q,"params":{}}`, method, method)
+		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:43123/rpc", strings.NewReader(body))
+		req.Header.Set("Origin", "https://photodew.com")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("expected 401 for unauthenticated %s, got %d (body=%s)", method, rec.Code, rec.Body.String())
+		}
+		var reply rpcReply
+		if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {
+			t.Fatalf("decode 401 reply for %s: %v", method, err)
+		}
+		if reply.Error == nil || reply.Error.Code != "AGENT_UNAUTHORIZED" {
+			t.Fatalf("expected AGENT_UNAUTHORIZED for %s, got %+v", method, reply)
+		}
+	}
+
+	// Authenticated calls with Authorization: Bearer, X-PhotoDew-Token, and X-Photoia-Token MUST succeed
+	authHeaders := [][2]string{
+		{"Authorization", "Bearer assets-auth-secret"},
+		{"X-PhotoDew-Token", "assets-auth-secret"},
+		{"X-Photoia-Token", "assets-auth-secret"},
+	}
+	for _, hdr := range authHeaders {
+		for _, method := range []string{"agent.assets.list", "agent.assets.refresh"} {
+			body := fmt.Sprintf(`{"id":"auth-%s","method":%q,"params":{}}`, method, method)
+			req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:43123/rpc", strings.NewReader(body))
+			req.Header.Set("Origin", "https://photodew.com")
+			req.Header.Set(hdr[0], hdr[1])
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("expected 200 for authenticated %s via %s, got %d (%s)", method, hdr[0], rec.Code, rec.Body.String())
+			}
+			var resp struct {
+				Result struct {
+					Assets []map[string]any `json:"assets"`
+				} `json:"result"`
+				Error *rpcError `json:"error"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+				t.Fatalf("decode %s: %v", method, err)
+			}
+			if resp.Error != nil || len(resp.Result.Assets) != 1 {
+				t.Fatalf("expected 1 asset for %s via %s, got err=%+v assets=%+v", method, hdr[0], resp.Error, resp.Result.Assets)
+			}
+		}
 	}
 }

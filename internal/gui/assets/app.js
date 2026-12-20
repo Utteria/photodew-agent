@@ -28,6 +28,13 @@ let currentICCProfiles = [];
 
 const LOCALE_STORAGE_KEY = 'photodew.agent.locale';
 
+function apiErrorMessage(data, status) {
+  const err = data?.error;
+  if (typeof err === 'string' && err) return err;
+  if (err && typeof err.message === 'string' && err.message) return err.message;
+  return `HTTP ${status}`;
+}
+
 function normalizeLocale(raw) {
   if (!raw) return 'en';
   const cleaned = String(raw).trim().replace(/_/g, '-');
@@ -236,7 +243,7 @@ async function addCustomDir(path) {
     });
     const data = await res.json();
     if (!res.ok) {
-      setDirFeedback(t('errAddDir', { err: data.error || `HTTP ${res.status}` }), true);
+      setDirFeedback(t('errAddDir', { err: apiErrorMessage(data, res.status) }), true);
       return;
     }
     document.getElementById('custom-dir-input').value = '';
@@ -258,7 +265,7 @@ async function pickCustomDir() {
     const res = await fetch('/api/font-dirs/pick', { method: 'POST' });
     const data = await res.json();
     if (!res.ok) {
-      setDirFeedback(t('errPickDir', { err: data.error || `HTTP ${res.status}` }), true);
+      setDirFeedback(t('errPickDir', { err: apiErrorMessage(data, res.status) }), true);
       return;
     }
     if (data.cancelled) {
@@ -285,7 +292,7 @@ async function removeCustomDir(path) {
     });
     const data = await res.json();
     if (!res.ok) {
-      setDirFeedback(t('errRemoveDir', { err: data.error || `HTTP ${res.status}` }), true);
+      setDirFeedback(t('errRemoveDir', { err: apiErrorMessage(data, res.status) }), true);
       return;
     }
     allFonts = data.fonts || [];
@@ -986,7 +993,7 @@ async function loadCatalog(force = false) {
   try {
     const res = await fetch(`/api/catalog${force ? '?refresh=1' : ''}`);
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (!res.ok) throw new Error(apiErrorMessage(data, res.status));
     catalogFonts = data.fonts || [];
     officialFonts = data.officialFonts || [];
     catalogMirrorBase = data.mirrorBase || 'https://fonts.photodew.com';
@@ -1018,7 +1025,7 @@ async function installCatalogFont(font, btn) {
       body: JSON.stringify({ id: font.id }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (!res.ok) throw new Error(apiErrorMessage(data, res.status));
     catalogInstalledSet = new Set(data.installedIds || []);
     allFonts = data.fonts || allFonts;
     document.getElementById('stat-fonts').textContent = String(data.fontCount ?? allFonts.length);
@@ -1040,7 +1047,7 @@ async function uninstallCatalogFont(font, btn) {
       body: JSON.stringify({ id: font.id }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (!res.ok) throw new Error(apiErrorMessage(data, res.status));
     catalogInstalledSet = new Set(data.installedIds || []);
     allFonts = data.fonts || allFonts;
     document.getElementById('stat-fonts').textContent = String(data.fontCount ?? allFonts.length);
@@ -1157,7 +1164,7 @@ async function importFontFiles(fileList) {
       form.append('file', file, file.name);
       const res = await fetch('/api/fonts/import', { method: 'POST', body: form });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(apiErrorMessage(data, res.status));
       totalFiles += (data.imported?.installedFiles || []).length;
       for (const fam of data.imported?.families || []) allFamilies.add(fam);
       allFonts = data.fonts || allFonts;
@@ -1190,7 +1197,7 @@ async function importFromDownloadsBanner() {
       body: JSON.stringify({ path: target.path }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (!res.ok) throw new Error(apiErrorMessage(data, res.status));
     dismissedDownloads.add(target.path);
     hideDownloadBanner();
     allFonts = data.fonts || allFonts;
@@ -1413,7 +1420,7 @@ async function addWorkspaceDir(path) {
       body: JSON.stringify({ path: trimmed }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (!res.ok) throw new Error(apiErrorMessage(data, res.status));
     document.getElementById('ws-dir-input').value = '';
     renderWorkspaceRoots(data.roots || []);
     setFeedback('ws-feedback', '');
@@ -1431,7 +1438,7 @@ async function removeWorkspaceDir(rootID) {
       body: JSON.stringify({ rootId: rootID }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (!res.ok) throw new Error(apiErrorMessage(data, res.status));
     renderWorkspaceRoots(data.roots || []);
     const box = document.getElementById('ws-versions-box');
     if (box) box.hidden = true;
@@ -1483,7 +1490,7 @@ async function addAssetDir(path) {
       body: JSON.stringify({ path: trimmed }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (!res.ok) throw new Error(apiErrorMessage(data, res.status));
     document.getElementById('asset-dir-input').value = '';
     renderAssetDirs(data.dirs || []);
     document.getElementById('assets-count-badge').textContent = String(data.assetCount ?? 0);
@@ -1504,7 +1511,7 @@ async function removeAssetDir(path) {
       body: JSON.stringify({ path }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (!res.ok) throw new Error(apiErrorMessage(data, res.status));
     renderAssetDirs(data.dirs || []);
     document.getElementById('assets-count-badge').textContent = String(data.assetCount ?? 0);
     const segAssetsAdd = document.getElementById('seg-count-assets');
@@ -1774,7 +1781,7 @@ function setupStudioTab() {
     try {
       const res = await fetch('/api/workspace-dirs/pick', { method: 'POST' });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(apiErrorMessage(data, res.status));
       if (!data.cancelled) {
         renderWorkspaceRoots(data.roots || []);
         void loadStatus();
@@ -1797,7 +1804,7 @@ function setupStudioTab() {
     try {
       const res = await fetch('/api/asset-dirs/pick', { method: 'POST' });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(apiErrorMessage(data, res.status));
       if (!data.cancelled) {
         renderAssetDirs(data.dirs || []);
         document.getElementById('assets-count-badge').textContent = String(data.assetCount ?? 0);
@@ -1918,7 +1925,7 @@ async function checkForUpdates(manual = false) {
   try {
     const res = await fetch(`/api/update/check${manual ? '?force=1' : ''}`);
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (!res.ok) throw new Error(apiErrorMessage(data, res.status));
     latestUpdateStatus = data;
     if (manual) updateDismissedVersion = '';
     if (manual) {
@@ -1949,7 +1956,7 @@ async function applyUpdateNow() {
   try {
     const res = await fetch('/api/update/apply', { method: 'POST' });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (!res.ok) throw new Error(apiErrorMessage(data, res.status));
     latestUpdateStatus = data;
     updateMessageOverride = '';
     updateMessageIsError = false;

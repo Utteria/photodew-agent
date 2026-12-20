@@ -173,3 +173,60 @@ func TestRestoreVersionRejectsPathTraversalSHA256(t *testing.T) {
 		t.Fatalf("workspace file was overwritten by traversal restore: %q", string(got))
 	}
 }
+
+func TestVersionCountsSingleReadAccuracy(t *testing.T) {
+	base := t.TempDir()
+	wsDir := filepath.Join(base, "ws")
+	if err := os.MkdirAll(filepath.Join(wsDir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Pre-existing file with 0 versions in history
+	if err := os.WriteFile(filepath.Join(wsDir, "untracked.png"), []byte("raw-png"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	mgr := NewManager(filepath.Join(base, "workspaces.json"))
+	root, err := mgr.AddRoot(wsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// File with 1 version
+	if _, _, err := mgr.WriteFileVersioned(root.RootID, "one.psd", []byte("v1"), "manual", "v1"); err != nil {
+		t.Fatal(err)
+	}
+	// Nested file with 3 versions
+	for i, content := range []string{"a", "b", "c"} {
+		if _, _, err := mgr.WriteFileVersioned(root.RootID, "sub/three.psd", []byte(content), "manual", "rev"); err != nil {
+			t.Fatalf("write %d failed: %v", i, err)
+		}
+	}
+
+	// Single read by directory path
+	before := mgr.HistoryIndexReadCount()
+	countsByDir := mgr.VersionCounts(wsDir)
+	readsByDir := mgr.HistoryIndexReadCount() - before
+	if readsByDir != 1 {
+		t.Fatalf("expected VersionCounts(dir) to read index.json exactly once, got %d reads", readsByDir)
+	}
+	if countsByDir["one.psd"] != 1 || countsByDir["sub/three.psd"] != 3 || countsByDir["untracked.png"] != 0 {
+		t.Fatalf("unexpected counts by dir: %+v", countsByDir)
+	}
+
+	// Single read by rootID
+	beforeID := mgr.HistoryIndexReadCount()
+	countsByID := mgr.VersionCounts(root.RootID)
+	readsByID := mgr.HistoryIndexReadCount() - beforeID
+	if readsByID != 1 {
+		t.Fatalf("expected VersionCounts(rootID) to read index.json exactly once, got %d reads", readsByID)
+	}
+	if countsByID["one.psd"] != 1 || countsByID["sub/three.psd"] != 3 {
+		t.Fatalf("unexpected counts by rootID: %+v", countsByID)
+	}
+
+	// Directory without .photodew-history returns empty non-nil map
+	emptyCounts := mgr.VersionCounts(t.TempDir())
+	if emptyCounts == nil || len(emptyCounts) != 0 {
+		t.Fatalf("expected empty non-nil map for directory without history, got %#v", emptyCounts)
+	}
+}

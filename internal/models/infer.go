@@ -17,7 +17,6 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/amikos-tech/pure-onnx/ort"
 )
@@ -581,7 +580,7 @@ func (m *Manager) StartInfer(modelID, artifactID string) (Job, error) {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	jobID := fmt.Sprintf("inf_%s_%d", spec.ID, time.Now().UnixNano())
+	jobID := m.nextJobID("inf", spec.ID)
 	j := &Job{
 		ID:       jobID,
 		Kind:     "model.infer",
@@ -593,7 +592,7 @@ func (m *Manager) StartInfer(modelID, artifactID string) (Job, error) {
 	m.mu.Lock()
 	m.jobs[jobID] = j
 	m.inferCancel[jobID] = cancel
-	cp := *j
+	cp := cloneJob(j)
 	m.mu.Unlock()
 	m.emitJob(cp)
 
@@ -631,7 +630,8 @@ func (m *Manager) runInfer(ctx context.Context, spec catalogSpec, modelPath stri
 				j.State = "failed"
 				j.Error = &JobError{Code: code, Message: msg}
 			}
-			cp = *j
+			m.recordFinishedJobLocked(jobID)
+			cp = cloneJob(j)
 		}
 		m.mu.Unlock()
 		if cp.ID != "" {
@@ -719,7 +719,8 @@ func (m *Manager) runInfer(ctx context.Context, spec catalogSpec, modelPath stri
 			Width:      art.Width,
 			Height:     art.Height,
 		}
-		cp = *j
+		m.recordFinishedJobLocked(jobID)
+		cp = cloneJob(j)
 	}
 	m.mu.Unlock()
 	if cp.ID != "" {
