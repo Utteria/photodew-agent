@@ -5,7 +5,9 @@ import (
 	"context"
 	_ "embed"
 	"io/fs"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	goruntime "runtime"
 	"strings"
@@ -135,24 +137,95 @@ func (a *desktopApp) shutdown(_ context.Context) {
 	stopTray()
 }
 
+func isAllDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func isWailsWebViewHost(rawHost string) bool {
+	rawHost = strings.TrimSpace(rawHost)
+	if rawHost == "" {
+		return false
+	}
+	host := rawHost
+	if strings.Contains(rawHost, ":") {
+		h, p, err := net.SplitHostPort(rawHost)
+		if err != nil || !isAllDigits(p) {
+			return false
+		}
+		host = h
+	}
+	host = strings.ToLower(host)
+	return host == "wails" || host == "wails.localhost"
+}
+
+func isWailsWebViewOrigin(rawOrigin string) bool {
+	rawOrigin = strings.TrimSpace(rawOrigin)
+	if rawOrigin == "" {
+		return false
+	}
+	u, err := url.Parse(rawOrigin)
+	if err != nil || u.User != nil || u.Opaque != "" || u.Path != "" || u.RawPath != "" || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	if strings.Contains(u.Host, ":") {
+		_, p, err := net.SplitHostPort(u.Host)
+		if err != nil || !isAllDigits(p) {
+			return false
+		}
+	}
+	scheme := strings.ToLower(u.Scheme)
+	host := strings.ToLower(u.Hostname())
+	switch scheme {
+	case "wails":
+		return host == "wails" || host == "wails.localhost"
+	case "http":
+		return host == "wails.localhost"
+	default:
+		return false
+	}
+}
+
+// wrapDesktopAPIHandler adapts in-process Wails v2 WebView requests (which arrive
+// via AssetServer.Handler and never traverse TCP) so production Wails hosts/origins
+// map to the local loopback endpoint without relaxing external TCP validation.
+func wrapDesktopAPIHandler(endpoint string, apiHandler http.Handler) http.Handler {
+	endpoint = strings.TrimSpace(endpoint)
+	if apiHandler == nil || endpoint == "" {
+		return apiHandler
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rewriteHost := isWailsWebViewHost(r.Host)
+		rewriteOrigin := isWailsWebViewOrigin(r.Header.Get("Origin"))
+		if !rewriteHost && !rewriteOrigin {
+			apiHandler.ServeHTTP(w, r)
+			return
+		}
+		r2 := r.Clone(r.Context())
+		if rewriteHost {
+			r2.Host = endpoint
+			if r2.URL != nil && r2.URL.Host != "" {
+				r2.URL.Host = endpoint
+			}
+		}
+		if rewriteOrigin {
+			r2.Header.Set("Origin", "http://"+endpoint)
+		}
+		apiHandler.ServeHTTP(w, r2)
+	})
+}
+
 // Run launches the native Wails v2 desktop window with system menu bar tray support.
 func Run(cfg Config) error {
 	app := &desktopApp{cfg: cfg}
-	assetHandler := cfg.Handler
-	if assetHandler != nil && cfg.Endpoint != "" {
-		base := assetHandler
-		assetHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// In-process Wails WebView requests arrive with Host "wails.localhost"
-			// (verified by Wails' ExpectedWebViewHost) and never traverse TCP.
-			if r.Host == "wails.localhost" || strings.HasPrefix(r.Host, "wails.localhost:") {
-				r2 := r.Clone(r.Context())
-				r2.Host = cfg.Endpoint
-				base.ServeHTTP(w, r2)
-				return
-			}
-			base.ServeHTTP(w, r)
-		})
-	}
+	assetHandler := wrapDesktopAPIHandler(cfg.Endpoint, cfg.Handler)
 	return wails.Run(&options.App{
 		Title:             "PhotoDew Agent",
 		Width:             960,

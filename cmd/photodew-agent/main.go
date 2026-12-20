@@ -23,6 +23,16 @@ import (
 	"github.com/Utteria/photodew-agent/internal/server"
 )
 
+func listenLoopback(addr string, srv *server.Server) (net.Listener, string, error) {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, "", err
+	}
+	actualAddr := ln.Addr().String()
+	srv.Addr = actualAddr
+	return ln, actualAddr, nil
+}
+
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
@@ -70,14 +80,14 @@ func main() {
 	sysLocale := i18n.DetectSystemLocale()
 	srv.Locale = sysLocale
 
-	endpoint := "http://" + addr
-	log.Printf("PhotoDew Agent v%s listening on %s", server.AgentVersion, endpoint)
-	log.Printf("Scanned %d system fonts", len(reg.List()))
-
-	ln, err := net.Listen("tcp", addr)
+	ln, addr, err := listenLoopback(addr, srv)
 	if err != nil {
 		log.Fatalf("failed to listen on %s: %v", addr, err)
 	}
+
+	endpoint := "http://" + addr
+	log.Printf("PhotoDew Agent v%s listening on %s", server.AgentVersion, endpoint)
+	log.Printf("Scanned %d system fonts", len(reg.List()))
 
 	handler := srv.Handler()
 	httpSrv := &http.Server{
