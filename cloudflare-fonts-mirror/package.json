@@ -1,0 +1,13 @@
+{
+  "name": "photodew-fonts-mirror",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker + R2 mirror for fonts.photodew.com and downloads.photodew.com",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "vitest": "^3.2.4"
+  }
+}
