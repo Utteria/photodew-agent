@@ -1465,4 +1465,181 @@ describe('cloudflare-fonts-mirror hardening & fault-injection suite', () => {
     const plainStream = makeChunkedStream(['raw-stream']);
     await expect(bucket.put('test/raw.bin', plainStream)).rejects.toThrow(/FixedLengthStream/);
   });
+
+  // =========================================================================
+  // Round 2 Surgical Micro-Fix Tests: B3-R1-1
+  // =========================================================================
+
+  it('(b3-r1-1a) ignores compressed Content-Length when Content-Encoding is gzip/br and sends Accept-Encoding: identity on all upstream binary fetches', async () => {
+    expect(workerModule.parseContentLength).toBeDefined();
+    expect(workerModule.parseContentLength(new Headers({ 'Content-Length': '100', 'Content-Encoding': 'gzip' }))).toBeNull();
+    expect(workerModule.parseContentLength(new Headers({ 'Content-Length': '100', 'Content-Encoding': 'br' }))).toBeNull();
+    expect(workerModule.parseContentLength(new Headers({ 'Content-Length': '100', 'Content-Encoding': '  GZIP  ' }))).toBeNull();
+    expect(workerModule.parseContentLength(new Headers({ 'Content-Length': '100', 'Content-Encoding': 'identity' }))).toBe(100);
+    expect(workerModule.parseContentLength(new Headers({ 'Content-Length': '100', 'Content-Encoding': 'IDENTITY' }))).toBe(100);
+    expect(workerModule.parseContentLength(new Headers({ 'Content-Length': '100' }))).toBe(100);
+
+    const decompressedTtf = new TextEncoder().encode(
+      'OTTO-transparently-decompressed-ttf-payload-longer-than-compressed-length',
+    );
+    const expectedTtfSha = createHash('sha256').update(decompressedTtf).digest('hex');
+    const woffBytes = new TextEncoder().encode('woff2-identity-check');
+    const releaseBytes = new TextEncoder().encode('release-identity-check');
+    const modelBytes = new TextEncoder().encode('model-identity-check');
+    const runtimeBytes = new TextEncoder().encode('runtime-identity-check');
+
+    stubDigestForFixture(modelBytes, EXPECTED_MODEL_SHA256['u2netp.onnx']);
+    stubDigestForFixture(runtimeBytes, EXPECTED_RUNTIME_SHA256['onnxruntime-osx-arm64-1.23.1.tgz']);
+
+    const binaryRequestHeaders = new Map();
+
+    fetchHandler = async (url, init) => {
+      const hdrs = new Headers(init?.headers || {});
+      if (url.startsWith('https://fonts.googleapis.com/css2')) {
+        if (url.includes('text=')) {
+          return new Response(
+            '@font-face { src: url(https://fonts.gstatic.com/s/inter/v18/id.woff2) format("woff2"); }',
+            { status: 200, headers: { 'Content-Type': 'text/css' } },
+          );
+        }
+        return new Response(
+          '@font-face { src: url(https://fonts.gstatic.com/s/inter/v18/gzipped.ttf) format("truetype"); }',
+          { status: 200, headers: { 'Content-Type': 'text/css' } },
+        );
+      }
+      if (url === 'https://fonts.gstatic.com/s/inter/v18/gzipped.ttf') {
+        binaryRequestHeaders.set('font', hdrs.get('Accept-Encoding'));
+        // Simulate workerd transparent decompression: Content-Encoding: gzip with compressed Content-Length < actual body
+        return new Response(decompressedTtf, {
+          status: 200,
+          headers: {
+            'Content-Encoding': 'gzip',
+            'Content-Length': '12',
+          },
+        });
+      }
+      if (url === 'https://fonts.gstatic.com/s/inter/v18/id.woff2') {
+        binaryRequestHeaders.set('preview', hdrs.get('Accept-Encoding'));
+        return new Response(woffBytes, {
+          status: 200,
+          headers: { 'Content-Length': String(woffBytes.byteLength) },
+        });
+      }
+      if (url === 'https://mltest.utteria.com/models/u2netp.onnx') {
+        binaryRequestHeaders.set('model', hdrs.get('Accept-Encoding'));
+        return new Response(modelBytes, {
+          status: 200,
+          headers: { 'Content-Length': String(modelBytes.byteLength) },
+        });
+      }
+      if (url.endsWith('onnxruntime-osx-arm64-1.23.1.tgz')) {
+        binaryRequestHeaders.set('runtime', hdrs.get('Accept-Encoding'));
+        return new Response(runtimeBytes, {
+          status: 200,
+          headers: { 'Content-Length': String(runtimeBytes.byteLength) },
+        });
+      }
+      if (url.endsWith('SHA256SUMS.txt')) {
+        const key = init?.method === 'HEAD' ? 'release-head' : 'release-get';
+        binaryRequestHeaders.set(key, hdrs.get('Accept-Encoding'));
+        return new Response(releaseBytes, {
+          status: 200,
+          headers: { 'Content-Length': String(releaseBytes.byteLength) },
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const ttfRes = await worker.fetch(new Request('https://fonts.photodew.com/download/inter/400.ttf'), env, ctx);
+    await ctx.drain();
+    expect(ttfRes.status).toBe(200);
+    expect(ttfRes.headers.get('X-Font-SHA256')).toBe(expectedTtfSha);
+    expect(new Uint8Array(await ttfRes.arrayBuffer())).toEqual(decompressedTtf);
+    expect(bucket.store.get('ttf/inter/400.ttf')?.bytes).toEqual(decompressedTtf);
+
+    const prevRes = await worker.fetch(
+      new Request('https://fonts.photodew.com/preview/inter.woff2?script=latin&weight=400'),
+      env,
+      ctx,
+    );
+    await ctx.drain();
+    expect(prevRes.status).toBe(200);
+
+    const modelRes = await worker.fetch(new Request('https://downloads.photodew.com/models/u2netp.onnx'), env, ctx);
+    await ctx.drain();
+    expect(modelRes.status).toBe(200);
+
+    const rtRes = await worker.fetch(
+      new Request('https://downloads.photodew.com/runtime/v1.23.1/onnxruntime-osx-arm64-1.23.1.tgz'),
+      env,
+      ctx,
+    );
+    await ctx.drain();
+    expect(rtRes.status).toBe(200);
+
+    const relHead = await worker.fetch(
+      new Request('https://downloads.photodew.com/agent/releases/v0.7.5/SHA256SUMS.txt', { method: 'HEAD' }),
+      env,
+      ctx,
+    );
+    await ctx.drain();
+    expect(relHead.status).toBe(200);
+
+    const relGet = await worker.fetch(
+      new Request('https://downloads.photodew.com/agent/releases/v0.7.5/SHA256SUMS.txt'),
+      env,
+      ctx,
+    );
+    await ctx.drain();
+    expect(relGet.status).toBe(200);
+
+    expect(binaryRequestHeaders.get('font')).toBe('identity');
+    expect(binaryRequestHeaders.get('preview')).toBe('identity');
+    expect(binaryRequestHeaders.get('model')).toBe('identity');
+    expect(binaryRequestHeaders.get('runtime')).toBe('identity');
+    expect(binaryRequestHeaders.get('release-head')).toBe('identity');
+    expect(binaryRequestHeaders.get('release-get')).toBe('identity');
+  });
+
+  it('(b3-r1-1b) aborts pipeTo promptly via AbortController when R2 put rejects early on an open >32 MiB stream', async () => {
+    const totalSize = 33 * MIB;
+    let streamCancelled = false;
+
+    const hangingStream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(64 * 1024));
+        // Intentionally never closes — stays open indefinitely unless aborted/cancelled
+      },
+      cancel() {
+        streamCancelled = true;
+      },
+    });
+
+    vi.spyOn(bucket, 'put').mockImplementation(async () => {
+      throw new Error('Simulated immediate R2 put failure');
+    });
+
+    fetchHandler = async () =>
+      new Response(hangingStream, {
+        status: 200,
+        headers: { 'Content-Length': String(totalSize) },
+      });
+
+    const timeoutToken = Symbol('timeout');
+    const result = await Promise.race([
+      worker.fetch(
+        new Request('https://downloads.photodew.com/agent/releases/v0.7.5/PhotoDew-Agent-linux-amd64.tar.gz'),
+        env,
+        ctx,
+      ),
+      new Promise((resolve) => setTimeout(() => resolve(timeoutToken), 500)),
+    ]);
+
+    expect(result).not.toBe(timeoutToken);
+    await ctx.drain();
+    expect(result.status).toBe(502);
+    expect(streamCancelled).toBe(true);
+    expect(bucket.store.has('agent/releases/v0.7.5/PhotoDew-Agent-linux-amd64.tar.gz')).toBe(false);
+    expect(edgeCache.puts).toHaveLength(0);
+  });
 });

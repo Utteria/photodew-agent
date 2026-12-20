@@ -355,7 +355,9 @@ async function putEdgeCache(request, ctx, cacheKeyUrl, response) {
   }
 }
 
-function parseContentLength(headers) {
+export function parseContentLength(headers) {
+  const encoding = (headers.get('Content-Encoding') || '').trim().toLowerCase();
+  if (encoding && encoding !== 'identity') return null;
   const raw = headers.get('Content-Length');
   if (!raw) return null;
   const trimmed = raw.trim();
@@ -825,7 +827,7 @@ async function handlePreviewWoff2(request, env, ctx, id, url) {
     const fontUrl = extractWoff2Url(css);
     if (!fontUrl) return { status: 404, error: 'No woff2 preview found' };
 
-    const fontRes = await fetch(fontUrl);
+    const fontRes = await fetch(fontUrl, { headers: { 'Accept-Encoding': 'identity' } });
     if (!fontRes.ok) {
       await cancelStreamSafe(fontRes.body);
       return { status: 502, error: 'Upstream font fetch failed' };
@@ -867,7 +869,7 @@ async function handlePreviewWoff2(request, env, ctx, id, url) {
       result.streamClaimed = true;
       stream = result.stream;
     } else {
-      const directRes = await fetch(result.upstreamUrl);
+      const directRes = await fetch(result.upstreamUrl, { headers: { 'Accept-Encoding': 'identity' } });
       if (!directRes.ok) {
         await cancelStreamSafe(directRes.body);
         return { response: respond('Upstream font fetch failed', 502), cacheKeyUrl: null };
@@ -906,7 +908,7 @@ async function fetchAndCacheFontBinary(request, env, r2Key, resolveUrl, family, 
     const fontUrl = resolved.url;
     const ct = resolved.contentType || contentTypeForUrl(fontUrl, 'font/ttf');
 
-    const fontRes = await fetch(fontUrl);
+    const fontRes = await fetch(fontUrl, { headers: { 'Accept-Encoding': 'identity' } });
     if (!fontRes.ok) {
       await cancelStreamSafe(fontRes.body);
       return { status: 502, error: 'Upstream font download failed' };
@@ -954,7 +956,7 @@ async function fetchAndCacheUnverifiedAsset(request, env, _ctx, r2Key, upstreamU
   if (request.method === 'HEAD') {
     const upRes = await fetch(upstreamUrl, {
       method: 'HEAD',
-      headers: { 'User-Agent': 'PhotoDew-R2-Mirror/1.0' },
+      headers: { 'User-Agent': 'PhotoDew-R2-Mirror/1.0', 'Accept-Encoding': 'identity' },
     });
     await cancelStreamSafe(upRes.body);
     if (!upRes.ok) {
@@ -976,7 +978,7 @@ async function fetchAndCacheUnverifiedAsset(request, env, _ctx, r2Key, upstreamU
 
   const result = await singleFlight(`asset:${r2Key}`, async () => {
     const upRes = await fetch(upstreamUrl, {
-      headers: { 'User-Agent': 'PhotoDew-R2-Mirror/1.0' },
+      headers: { 'User-Agent': 'PhotoDew-R2-Mirror/1.0', 'Accept-Encoding': 'identity' },
     });
     if (!upRes.ok) {
       await cancelStreamSafe(upRes.body);
@@ -1001,14 +1003,22 @@ async function fetchAndCacheUnverifiedAsset(request, env, _ctx, r2Key, upstreamU
         return { status: 502, error: 'Upstream asset returned empty body' };
       }
       const fixed = createFixedLengthStream(declaredLength);
-      const pipePromise = upRes.body.pipeTo(fixed.writable);
+      const pipeAbort = new AbortController();
+      const pipePromise = upRes.body.pipeTo(fixed.writable, { signal: pipeAbort.signal });
       const putPromise = env.FONTS_BUCKET.put(r2Key, fixed.readable, {
         httpMetadata: { contentType: ct, cacheControl: 'public, max-age=31536000, immutable' },
         customMetadata,
+      }).catch((err) => {
+        pipeAbort.abort();
+        // Release TransformStream readable backpressure if R2.put rejected before consuming/cancelling readable.
+        void cancelStreamSafe(fixed.readable);
+        throw err;
       });
       const settled = await Promise.allSettled([pipePromise, putPromise]);
       const failed = settled.find((s) => s.status === 'rejected');
       if (failed) {
+        pipeAbort.abort();
+        await cancelStreamSafe(fixed.readable);
         await cancelStreamSafe(upRes.body);
         return { status: 502, error: 'Upstream asset stream failed' };
       }
@@ -1041,7 +1051,7 @@ async function fetchAndCacheUnverifiedAsset(request, env, _ctx, r2Key, upstreamU
       stream = result.stream;
     } else {
       const directRes = await fetch(upstreamUrl, {
-        headers: { 'User-Agent': 'PhotoDew-R2-Mirror/1.0' },
+        headers: { 'User-Agent': 'PhotoDew-R2-Mirror/1.0', 'Accept-Encoding': 'identity' },
       });
       if (!directRes.ok) {
         await cancelStreamSafe(directRes.body);
@@ -1076,7 +1086,7 @@ async function fetchAndCacheUnverifiedAsset(request, env, _ctx, r2Key, upstreamU
 async function fetchAndCacheVerifiedAsset(request, env, r2Key, upstreamUrl, expectedSha256, ct, customMetadata = {}) {
   const result = await singleFlight(`verified:${r2Key}`, async () => {
     const upRes = await fetch(upstreamUrl, {
-      headers: { 'User-Agent': 'PhotoDew-R2-Mirror/1.0' },
+      headers: { 'User-Agent': 'PhotoDew-R2-Mirror/1.0', 'Accept-Encoding': 'identity' },
     });
     if (!upRes.ok) {
       await cancelStreamSafe(upRes.body);
