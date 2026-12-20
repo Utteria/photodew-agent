@@ -22,6 +22,43 @@ const EXPECTED_RUNTIME_SHA256 = {
   'onnxruntime-linux-aarch64-1.23.1.tgz': '263267fa063c1a86d755268f492eabbc62887542c4a9417a21d628219805061a',
 };
 
+const MIN_R2_PART_BYTES = 5 * 1024 * 1024;
+const MIB = 1024 * 1024;
+
+// Faithful Cloudflare Workers FixedLengthStream polyfill for Node.js test runtime
+const FIXED_LENGTH_READABLES = new WeakMap();
+
+class PolyfillFixedLengthStream extends TransformStream {
+  constructor(expectedLength) {
+    if (!Number.isSafeInteger(expectedLength) || expectedLength < 0) {
+      throw new TypeError(`Invalid FixedLengthStream length: ${expectedLength}`);
+    }
+    let written = 0;
+    super({
+      transform(chunk, controller) {
+        const u8 = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
+        written += u8.byteLength;
+        if (written > expectedLength) {
+          controller.error(
+            new TypeError(`FixedLengthStream overflow: expected ${expectedLength}, wrote ${written}`),
+          );
+          return;
+        }
+        controller.enqueue(u8);
+      },
+      flush(controller) {
+        if (written !== expectedLength) {
+          controller.error(
+            new TypeError(`FixedLengthStream truncated: expected ${expectedLength}, wrote ${written}`),
+          );
+        }
+      },
+    });
+    this.expectedLength = expectedLength;
+    FIXED_LENGTH_READABLES.set(this.readable, expectedLength);
+  }
+}
+
 const TEST_CATALOG = {
   version: 1,
   fonts: [
@@ -93,17 +130,11 @@ function bytesEqual(a, b) {
   return true;
 }
 
-async function toUint8Array(value) {
-  if (value instanceof Uint8Array) return new Uint8Array(value);
-  if (value instanceof ArrayBuffer) return new Uint8Array(value.slice(0));
-  if (ArrayBuffer.isView(value)) {
-    return new Uint8Array(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength));
-  }
-  if (typeof value === 'string') return new TextEncoder().encode(value);
-  if (value && typeof value.getReader === 'function') {
-    const reader = value.getReader();
-    const chunks = [];
-    let total = 0;
+async function readStreamStrict(stream) {
+  const reader = stream.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
     while (true) {
       const { done, value: chunk } = await reader.read();
       if (done) break;
@@ -111,13 +142,33 @@ async function toUint8Array(value) {
       chunks.push(u8);
       total += u8.byteLength;
     }
-    const merged = new Uint8Array(total);
-    let offset = 0;
-    for (const c of chunks) {
-      merged.set(c, offset);
-      offset += c.byteLength;
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.byteLength;
+  }
+  return merged;
+}
+
+async function toUint8ArrayForR2(value) {
+  if (value instanceof Uint8Array) return new Uint8Array(value);
+  if (value instanceof ArrayBuffer) return new Uint8Array(value.slice(0));
+  if (ArrayBuffer.isView(value)) {
+    return new Uint8Array(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength));
+  }
+  if (typeof value === 'string') return new TextEncoder().encode(value);
+  if (value && typeof value.getReader === 'function') {
+    // Strictly match Cloudflare R2 runtime behavior: ReadableStream uploads MUST be a FixedLengthStream
+    if (!FIXED_LENGTH_READABLES.has(value)) {
+      throw new TypeError(
+        'R2.put() rejected ReadableStream: must be a FixedLengthStream with known length',
+      );
     }
-    return merged;
+    return readStreamStrict(value);
   }
   throw new Error(`Unsupported mock R2 put body type: ${typeof value}`);
 }
@@ -128,6 +179,11 @@ class MockR2Bucket {
     this.gets = [];
     this.heads = [];
     this.puts = [];
+    this.multipartUploads = [];
+    this.completedUploads = [];
+    this.abortedUploads = [];
+    this.peakUploadPartBytes = 0;
+    this._uploadSeq = 0;
   }
 
   seed(key, value, options = {}) {
@@ -190,14 +246,102 @@ class MockR2Bucket {
   }
 
   async put(key, value, options = {}) {
-    const bytes = await toUint8Array(value);
-    this.puts.push({ key, size: bytes.byteLength, options });
+    const isFixedLengthStream = Boolean(value && typeof value.getReader === 'function' && FIXED_LENGTH_READABLES.has(value));
+    const bytes = await toUint8ArrayForR2(value);
+    this.puts.push({ key, size: bytes.byteLength, options, viaFixedLengthStream: isFixedLengthStream });
     this.store.set(key, {
       bytes,
       httpMetadata: options.httpMetadata || {},
       customMetadata: options.customMetadata || {},
     });
     return { key, size: bytes.byteLength };
+  }
+
+  async createMultipartUpload(key, options = {}) {
+    this._uploadSeq += 1;
+    const uploadId = `mpu_${this._uploadSeq}`;
+    const record = {
+      uploadId,
+      key,
+      options,
+      parts: new Map(),
+      partSizes: [],
+      completed: false,
+      aborted: false,
+    };
+    this.multipartUploads.push(record);
+    const bucket = this;
+
+    return {
+      key,
+      uploadId,
+      async uploadPart(partNumber, value) {
+        if (record.completed || record.aborted) {
+          throw new Error(`Multipart upload ${uploadId} is already finalized`);
+        }
+        if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > 10000) {
+          throw new RangeError(`Invalid multipart partNumber: ${partNumber}`);
+        }
+        const bytes = await toUint8ArrayForR2(value);
+        if (bytes.byteLength > bucket.peakUploadPartBytes) {
+          bucket.peakUploadPartBytes = bytes.byteLength;
+        }
+        const etag = `etag-${uploadId}-${partNumber}-${bytes.byteLength}`;
+        record.parts.set(partNumber, { bytes, etag, size: bytes.byteLength });
+        record.partSizes.push(bytes.byteLength);
+        return { partNumber, etag };
+      },
+      async complete(uploadedParts) {
+        if (record.completed || record.aborted) {
+          throw new Error(`Multipart upload ${uploadId} is already finalized`);
+        }
+        if (!Array.isArray(uploadedParts) || uploadedParts.length === 0) {
+          throw new Error('Multipart upload requires at least 1 part');
+        }
+        const ordered = [];
+        let total = 0;
+        for (let i = 0; i < uploadedParts.length; i += 1) {
+          const ref = uploadedParts[i];
+          const stored = record.parts.get(ref.partNumber);
+          if (!stored || stored.etag !== ref.etag) {
+            throw new Error(`Missing or mismatched multipart part ${ref.partNumber}`);
+          }
+          // Enforce R2 5 MiB minimum part size for all non-final parts
+          if (i < uploadedParts.length - 1 && stored.size < MIN_R2_PART_BYTES) {
+            throw new Error(
+              `R2 non-final part ${ref.partNumber} is ${stored.size} bytes (< 5 MiB minimum)`,
+            );
+          }
+          ordered.push(stored.bytes);
+          total += stored.size;
+        }
+        const merged = new Uint8Array(total);
+        let offset = 0;
+        for (const chunk of ordered) {
+          merged.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+        record.completed = true;
+        record.parts.clear();
+        bucket.store.set(key, {
+          bytes: merged,
+          httpMetadata: options.httpMetadata || {},
+          customMetadata: options.customMetadata || {},
+        });
+        bucket.completedUploads.push({ uploadId, key, size: merged.byteLength, partSizes: [...record.partSizes] });
+        return { key, size: merged.byteLength };
+      },
+      async abort() {
+        if (record.completed) {
+          throw new Error(`Cannot abort completed multipart upload ${uploadId}`);
+        }
+        if (!record.aborted) {
+          record.aborted = true;
+          record.parts.clear();
+          bucket.abortedUploads.push({ uploadId, key, partSizes: [...record.partSizes] });
+        }
+      },
+    };
   }
 }
 
@@ -266,6 +410,56 @@ function makeChunkedStream(chunks) {
   });
 }
 
+// Streams deterministic pseudo-random bytes of totalSize in chunkSize pieces without allocating totalSize up front.
+function makeLargeStream(totalSize, chunkSize = MIB, seedByte = 0x5a, hooks = {}) {
+  let emitted = 0;
+  let chunkIndex = 0;
+  const stream = new ReadableStream({
+    pull(controller) {
+      if (hooks.failAfterBytes !== undefined && emitted >= hooks.failAfterBytes) {
+        controller.error(new Error('Simulated mid-stream upstream disconnect'));
+        return;
+      }
+      if (emitted >= totalSize) {
+        controller.close();
+        return;
+      }
+      const n = Math.min(chunkSize, totalSize - emitted);
+      const buf = new Uint8Array(n);
+      buf.fill((seedByte + chunkIndex) & 0xff);
+      emitted += n;
+      chunkIndex += 1;
+      controller.enqueue(buf);
+    },
+    cancel(reason) {
+      if (typeof hooks.onCancel === 'function') {
+        hooks.onCancel(reason);
+      }
+    },
+  });
+  if (hooks.forbidTee) {
+    stream.tee = () => {
+      throw new Error('tee() is forbidden for > 32 MiB unverified assets (B3-2)');
+    };
+  }
+  return stream;
+}
+
+function expectedSha256ForLargeStream(totalSize, chunkSize = MIB, seedByte = 0x5a) {
+  const hash = createHash('sha256');
+  let emitted = 0;
+  let chunkIndex = 0;
+  while (emitted < totalSize) {
+    const n = Math.min(chunkSize, totalSize - emitted);
+    const buf = new Uint8Array(n);
+    buf.fill((seedByte + chunkIndex) & 0xff);
+    hash.update(buf);
+    emitted += n;
+    chunkIndex += 1;
+  }
+  return hash.digest('hex');
+}
+
 describe('cloudflare-fonts-mirror hardening & fault-injection suite', () => {
   let bucket;
   let env;
@@ -275,9 +469,23 @@ describe('cloudflare-fonts-mirror hardening & fault-injection suite', () => {
   let fetchHandler;
   let originalFetch;
   let originalCaches;
+  let originalFixedLengthStream;
+  let unhandledRejections;
+  let onUnhandledRejection;
 
   beforeEach(() => {
     workerModule.__resetCachesForTest?.();
+
+    unhandledRejections = [];
+    onUnhandledRejection = (reason) => {
+      unhandledRejections.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandledRejection);
+
+    originalFixedLengthStream = globalThis.FixedLengthStream;
+    if (typeof globalThis.FixedLengthStream !== 'function') {
+      globalThis.FixedLengthStream = PolyfillFixedLengthStream;
+    }
 
     bucket = new MockR2Bucket();
     bucket.seed('catalog.json', JSON.stringify(TEST_CATALOG), {
@@ -306,7 +514,11 @@ describe('cloudflare-fonts-mirror hardening & fault-injection suite', () => {
     globalThis.caches = { default: edgeCache };
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    // Allow any stray microtasks to surface unhandled rejections
+    await new Promise((r) => setTimeout(r, 0));
+    process.off('unhandledRejection', onUnhandledRejection);
+
     vi.restoreAllMocks();
     globalThis.fetch = originalFetch;
     if (originalCaches === undefined) {
@@ -314,6 +526,13 @@ describe('cloudflare-fonts-mirror hardening & fault-injection suite', () => {
     } else {
       globalThis.caches = originalCaches;
     }
+    if (originalFixedLengthStream === undefined) {
+      delete globalThis.FixedLengthStream;
+    } else {
+      globalThis.FixedLengthStream = originalFixedLengthStream;
+    }
+
+    expect(unhandledRejections).toEqual([]);
   });
 
   function stubDigestForFixture(fixtureBytes, pinnedHex) {
@@ -366,6 +585,7 @@ describe('cloudflare-fonts-mirror hardening & fault-injection suite', () => {
     expect(resProto.status).toBe(404);
 
     expect(bucket.puts).toHaveLength(0);
+    expect(bucket.completedUploads).toHaveLength(0);
     expect(fetchCalls).toHaveLength(0);
     expect(edgeCache.puts).toHaveLength(0);
   });
@@ -392,6 +612,7 @@ describe('cloudflare-fonts-mirror hardening & fault-injection suite', () => {
 
     expect(res.status).toBeGreaterThanOrEqual(500);
     expect(bucket.puts).toHaveLength(0);
+    expect(bucket.completedUploads).toHaveLength(0);
     expect(edgeCache.puts).toHaveLength(0);
   });
 
@@ -508,7 +729,7 @@ describe('cloudflare-fonts-mirror hardening & fault-injection suite', () => {
     expect(fetchCalls).toHaveLength(1);
   });
 
-  it('(d-release) warms Edge Cache on /agent/releases/* and skips Edge Cache for responses > 32 MiB', async () => {
+  it('(d-release) warms Edge Cache on /agent/releases/* and skips Edge Cache for responses > 32 MiB and 206 Range', async () => {
     const sumsBytes = new TextEncoder().encode('deadbeef  PhotoDew-Agent-macos-arm64.dmg\n');
     fetchHandler = async (url) => {
       expect(url).toBe('https://github.com/Utteria/photodew-agent/releases/download/v0.7.5/SHA256SUMS.txt');
@@ -538,8 +759,8 @@ describe('cloudflare-fonts-mirror hardening & fault-injection suite', () => {
     expect(bucket.gets.length).toBe(getsAfterFirst);
     expect(fetchCalls).toHaveLength(1);
 
-    // Pre-seed a >32 MiB asset in R2 (metadata size > 32 MiB) via custom stub to verify 32 MiB Edge Cache threshold
-    const bigSize = 33 * 1024 * 1024;
+    // Pre-seed a >32 MiB asset in R2 via custom stub to verify 32 MiB Edge Cache threshold
+    const bigSize = 33 * MIB;
     const originalGet = bucket.get.bind(bucket);
     vi.spyOn(bucket, 'get').mockImplementation(async (key, options) => {
       if (key === 'agent/releases/v0.7.5/PhotoDew-Agent-macos-arm64.dmg') {
@@ -602,7 +823,6 @@ describe('cloudflare-fonts-mirror hardening & fault-injection suite', () => {
       worker.fetch(new Request('https://downloads.photodew.com/models/u2netp.onnx'), env, ctx),
     );
 
-    // Let all 10 requests enter the worker and queue behind singleFlight
     await new Promise((r) => setTimeout(r, 20));
     releaseUpstream();
 
@@ -634,6 +854,7 @@ describe('cloudflare-fonts-mirror hardening & fault-injection suite', () => {
     await ctx.drain();
     expect(tamperedRes.status).toBeGreaterThanOrEqual(500);
     expect(bucket.puts).toHaveLength(0);
+    expect(bucket.completedUploads).toHaveLength(0);
     expect(edgeCache.puts).toHaveLength(0);
 
     const unlistedRes = await worker.fetch(
@@ -644,11 +865,11 @@ describe('cloudflare-fonts-mirror hardening & fault-injection suite', () => {
     await ctx.drain();
     expect(unlistedRes.status).toBe(404);
     expect(bucket.puts).toHaveLength(0);
-    expect(fetchCalls).toHaveLength(1); // Only the tampered u2netp fetch occurred
+    expect(fetchCalls).toHaveLength(1);
   });
 
-  // (g) Unknown Content-Length upstream streams to client with 0 R2 put()
-  it('(g) streams unknown Content-Length upstream directly to client with 0 R2 puts and 0 Edge Cache puts', async () => {
+  // (g) Unknown Content-Length / >200 MiB unverified upstream streams directly to client with 0 R2 put()
+  it('(g) streams unknown Content-Length and >200 MiB unverified upstreams directly to client with 0 R2 puts and 0 Edge Cache puts', async () => {
     fetchHandler = async (url) => {
       if (url.includes('PhotoDew-Agent-macos-arm64.dmg')) {
         return new Response(makeChunkedStream(['chunk-1-', 'chunk-2-', 'chunk-3']), {
@@ -657,13 +878,13 @@ describe('cloudflare-fonts-mirror hardening & fault-injection suite', () => {
         });
       }
       if (url.startsWith('https://fonts.googleapis.com/css2')) {
-        return new Response('@font-face { src: url(https://fonts.gstatic.com/s/inter/v18/chunked.ttf) format("truetype"); }', {
+        return new Response('@font-face { src: url(https://fonts.gstatic.com/s/inter/v18/chunked.woff2) format("woff2"); }', {
           status: 200,
           headers: { 'Content-Type': 'text/css' },
         });
       }
-      if (url === 'https://fonts.gstatic.com/s/inter/v18/chunked.ttf') {
-        return new Response(makeChunkedStream(['ttf-part-a-', 'ttf-part-b']), {
+      if (url === 'https://fonts.gstatic.com/s/inter/v18/chunked.woff2') {
+        return new Response(makeChunkedStream(['woff2-part-a-', 'woff2-part-b']), {
           status: 200,
           // Intentionally omit Content-Length
         });
@@ -680,20 +901,20 @@ describe('cloudflare-fonts-mirror hardening & fault-injection suite', () => {
     expect(dmgRes.status).toBe(200);
     expect(await dmgRes.text()).toBe('chunk-1-chunk-2-chunk-3');
 
-    const ttfRes = await worker.fetch(
-      new Request('https://fonts.photodew.com/download/inter/400.ttf'),
+    const prevRes = await worker.fetch(
+      new Request('https://fonts.photodew.com/preview/inter.woff2?script=latin&weight=400'),
       env,
       ctx,
     );
     await ctx.drain();
-    expect(ttfRes.status).toBe(200);
-    expect(await ttfRes.text()).toBe('ttf-part-a-ttf-part-b');
+    expect(prevRes.status).toBe(200);
+    expect(await prevRes.text()).toBe('woff2-part-a-woff2-part-b');
 
     // Oversized (> 200 MiB) declared Content-Length also bypasses R2 & streams directly
     fetchHandler = async () =>
       new Response(makeChunkedStream(['huge-stream-prefix']), {
         status: 200,
-        headers: { 'Content-Length': String(201 * 1024 * 1024) },
+        headers: { 'Content-Length': String(201 * MIB) },
       });
     const hugeRes = await worker.fetch(
       new Request('https://downloads.photodew.com/agent/releases/v0.7.5/PhotoDew-Agent-windows-amd64-setup.exe'),
@@ -766,7 +987,6 @@ describe('cloudflare-fonts-mirror hardening & fault-injection suite', () => {
       throw new Error('Tier 2 font must never trigger upstream proxy fetch');
     };
 
-    // Case 1: Tier 2 font in official.json only, even with ?family= query injection
     const dlTier2 = await worker.fetch(
       new Request('https://fonts.photodew.com/download/official-satoshi/400.ttf?family=Satoshi'),
       env,
@@ -783,7 +1003,6 @@ describe('cloudflare-fonts-mirror hardening & fault-injection suite', () => {
     await ctx.drain();
     expect(prevTier2.status).toBe(404);
 
-    // Case 2: Non-open-source / official entry even if present inside catalog.json
     const dlCommercial = await worker.fetch(
       new Request('https://fonts.photodew.com/download/official-commercial-test/400.ttf'),
       env,
@@ -803,7 +1022,6 @@ describe('cloudflare-fonts-mirror hardening & fault-injection suite', () => {
     expect(fetchCalls).toHaveLength(0);
     expect(bucket.puts).toHaveLength(0);
 
-    // Official metadata directory endpoint remains served cleanly
     const officialRes = await worker.fetch(
       new Request('https://fonts.photodew.com/official.json'),
       env,
@@ -826,7 +1044,6 @@ describe('cloudflare-fonts-mirror hardening & fault-injection suite', () => {
         headers: { 'Content-Length': String(modelBytes.byteLength) },
       });
 
-    // Warm via fonts.photodew.com
     const res1 = await worker.fetch(
       new Request('https://fonts.photodew.com/models/u2netp.onnx'),
       env,
@@ -836,7 +1053,6 @@ describe('cloudflare-fonts-mirror hardening & fault-injection suite', () => {
     expect(res1.status).toBe(200);
     expect(edgeCache.puts).toHaveLength(1);
 
-    // Fetch via downloads.photodew.com — must hit the exact same Edge Cache entry with 0 R2 get()
     const getsAfterFirst = bucket.gets.length;
     const res2 = await worker.fetch(
       new Request('https://downloads.photodew.com/models/u2netp.onnx'),
@@ -893,5 +1109,360 @@ describe('cloudflare-fonts-mirror hardening & fault-injection suite', () => {
     expect(getRes.status).toBe(200);
     expect(new Uint8Array(await getRes.arrayBuffer())).toEqual(modelBytes);
     expect(edgeCache.puts).toHaveLength(1);
+  });
+
+  // =========================================================================
+  // Round 1 Rework Tests: B3-1, B3-2, B3-3
+  // =========================================================================
+
+  it('(b3-sha256) cross-checks StreamingSha256 against WebCrypto SHA-256 across empty, boundary, and multi-MiB inputs', async () => {
+    expect(workerModule.StreamingSha256).toBeDefined();
+
+    const sizes = [0, 1, 55, 56, 63, 64, 65, 119, 120, 128, 129, 1024];
+    for (const size of sizes) {
+      const data = new Uint8Array(size);
+      for (let i = 0; i < size; i += 1) data[i] = (i * 37 + 13) & 0xff;
+      const webCryptoHex = [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))]
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+
+      const hasher = new workerModule.StreamingSha256();
+      // Feed in uneven chunks (7 bytes at a time)
+      for (let off = 0; off < data.byteLength; off += 7) {
+        hasher.update(data.subarray(off, Math.min(off + 7, data.byteLength)));
+      }
+      expect(hasher.digestHex()).toBe(webCryptoHex);
+    }
+
+    // Multi-MiB multi-part cross-check (11 MiB in uneven chunks)
+    const bigSize = 11 * MIB + 137;
+    const bigData = new Uint8Array(bigSize);
+    for (let i = 0; i < bigSize; i += 1) bigData[i] = (i * 19 + 7) & 0xff;
+    const expectedBigHex = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bigData))]
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+
+    const hasher = new workerModule.StreamingSha256();
+    const chunkSizes = [13, 4096, 65537, MIB, 3 * MIB, 5 * MIB];
+    let off = 0;
+    let ci = 0;
+    while (off < bigSize) {
+      const len = Math.min(chunkSizes[ci % chunkSizes.length], bigSize - off);
+      hasher.update(bigData.subarray(off, off + len));
+      off += len;
+      ci += 1;
+    }
+    expect(hasher.digestHex()).toBe(expectedBigHex);
+  });
+
+  // B3-1 (a): cold > 32 MiB verified asset uses streaming R2 Multipart Upload with >=5 MiB non-final parts and peak <=8 MiB
+  it('(b3-1a) streams cold >32 MiB verified /models/silueta.onnx via R2 Multipart Upload (<=8 MiB parts, >=5 MiB non-final) and serves via serveFromR2', async () => {
+    expect(workerModule.StreamingSha256).toBeDefined();
+    const totalSize = 33 * MIB;
+    const expectedSyntheticHex = expectedSha256ForLargeStream(totalSize, MIB, 0x33);
+
+    const origDigestHex = workerModule.StreamingSha256.prototype.digestHex;
+    vi.spyOn(workerModule.StreamingSha256.prototype, 'digestHex').mockImplementation(function () {
+      const actualHex = origDigestHex.call(this);
+      if (actualHex === expectedSyntheticHex) {
+        return EXPECTED_MODEL_SHA256['silueta.onnx'];
+      }
+      return actualHex;
+    });
+
+    fetchHandler = async (url) => {
+      expect(url).toBe('https://mltest.utteria.com/models/silueta.onnx');
+      return new Response(makeLargeStream(totalSize, MIB, 0x33), {
+        status: 200,
+        headers: { 'Content-Length': String(totalSize) },
+      });
+    };
+
+    const [res1, res2] = await Promise.all([
+      worker.fetch(new Request('https://downloads.photodew.com/models/silueta.onnx'), env, ctx),
+      worker.fetch(new Request('https://downloads.photodew.com/models/silueta.onnx'), env, ctx),
+    ]);
+    await ctx.drain();
+
+    expect(res1.status).toBe(200);
+    expect(res2.status).toBe(200);
+    expect(res1.headers.get('Content-Length')).toBe(String(totalSize));
+    expect(res2.headers.get('Content-Length')).toBe(String(totalSize));
+    expect((await res1.arrayBuffer()).byteLength).toBe(totalSize);
+    expect((await res2.arrayBuffer()).byteLength).toBe(totalSize);
+
+    // Must use Multipart Upload (0 single-shot R2 puts) and deduplicate via singleFlight
+    expect(fetchCalls).toHaveLength(1);
+    expect(bucket.puts).toHaveLength(0);
+    expect(bucket.completedUploads).toHaveLength(1);
+    expect(bucket.abortedUploads).toHaveLength(0);
+    expect(bucket.peakUploadPartBytes).toBeLessThanOrEqual(8 * MIB);
+
+    const partSizes = bucket.completedUploads[0].partSizes;
+    expect(partSizes.length).toBe(5); // 4 * 8 MiB + 1 * 1 MiB
+    for (let i = 0; i < partSizes.length - 1; i += 1) {
+      expect(partSizes[i]).toBeGreaterThanOrEqual(MIN_R2_PART_BYTES);
+      expect(partSizes[i]).toBeLessThanOrEqual(8 * MIB);
+    }
+    expect(edgeCache.puts).toHaveLength(0); // > 32 MiB must skip Edge Cache
+  });
+
+  // B3-1 (b): tampered SHA-256 on > 32 MiB verified asset -> multipart.abort(), 0 R2 objects, 502
+  it('(b3-1b) aborts R2 Multipart Upload on tampered >32 MiB verified /runtime/v1.23.1/onnxruntime-win-x64-1.23.1.zip with 0 R2 objects and 502', async () => {
+    const totalSize = 33 * MIB;
+    fetchHandler = async () =>
+      new Response(makeLargeStream(totalSize, MIB, 0xaa), {
+        status: 200,
+        headers: { 'Content-Length': String(totalSize) },
+      });
+
+    const res = await worker.fetch(
+      new Request('https://downloads.photodew.com/runtime/v1.23.1/onnxruntime-win-x64-1.23.1.zip'),
+      env,
+      ctx,
+    );
+    await ctx.drain();
+
+    expect(res.status).toBe(502);
+    expect(bucket.puts).toHaveLength(0);
+    expect(bucket.completedUploads).toHaveLength(0);
+    expect(bucket.abortedUploads).toHaveLength(1);
+    expect(bucket.store.has('runtime/v1.23.1/onnxruntime-win-x64-1.23.1.zip')).toBe(false);
+    expect(edgeCache.puts).toHaveLength(0);
+  });
+
+  // B3-1 (c): mid-stream disconnect/error on > 32 MiB verified asset -> multipart.abort(), 0 R2 objects, 502, zero unhandled rejections
+  it('(b3-1c) aborts R2 Multipart Upload on mid-stream error for >32 MiB verified /models/silueta.onnx with 0 R2 objects and zero unhandled rejections', async () => {
+    const totalSize = 33 * MIB;
+    fetchHandler = async () =>
+      new Response(makeLargeStream(totalSize, MIB, 0x44, { failAfterBytes: 12 * MIB }), {
+        status: 200,
+        headers: { 'Content-Length': String(totalSize) },
+      });
+
+    const res = await worker.fetch(
+      new Request('https://downloads.photodew.com/models/silueta.onnx'),
+      env,
+      ctx,
+    );
+    await ctx.drain();
+
+    expect(res.status).toBe(502);
+    expect(bucket.puts).toHaveLength(0);
+    expect(bucket.completedUploads).toHaveLength(0);
+    expect(bucket.abortedUploads).toHaveLength(1);
+    expect(bucket.store.has('models/silueta.onnx')).toBe(false);
+    expect(edgeCache.puts).toHaveLength(0);
+  });
+
+  // B3-1 (g): unknown-length verified asset also uses streaming R2 Multipart Upload (never RAM whole-file buffering)
+  it('(b3-1g) streams unknown Content-Length verified /models/u2netp.onnx via R2 Multipart Upload without RAM buffering', async () => {
+    expect(workerModule.StreamingSha256).toBeDefined();
+    const totalSize = 6 * MIB + 512;
+    const expectedSyntheticHex = expectedSha256ForLargeStream(totalSize, MIB, 0x77);
+
+    const origDigestHex = workerModule.StreamingSha256.prototype.digestHex;
+    vi.spyOn(workerModule.StreamingSha256.prototype, 'digestHex').mockImplementation(function () {
+      const actualHex = origDigestHex.call(this);
+      if (actualHex === expectedSyntheticHex) {
+        return EXPECTED_MODEL_SHA256['u2netp.onnx'];
+      }
+      return actualHex;
+    });
+
+    fetchHandler = async () =>
+      new Response(makeLargeStream(totalSize, MIB, 0x77), {
+        status: 200,
+        // Intentionally omit Content-Length
+      });
+
+    const res = await worker.fetch(
+      new Request('https://downloads.photodew.com/models/u2netp.onnx'),
+      env,
+      ctx,
+    );
+    await ctx.drain();
+
+    expect(res.status).toBe(200);
+    expect((await res.arrayBuffer()).byteLength).toBe(totalSize);
+    expect(bucket.puts).toHaveLength(0);
+    expect(bucket.completedUploads).toHaveLength(1);
+    expect(bucket.abortedUploads).toHaveLength(0);
+    expect(bucket.store.has('models/u2netp.onnx')).toBe(true);
+    expect(edgeCache.puts).toHaveLength(1); // <= 32 MiB warms Edge Cache
+  });
+
+  // B3-2 (d): cold > 32 MiB unverified asset: GET uses FixedLengthStream (no tee()), HEAD cancels upstream body, 10 concurrent GETs hold singleFlight until R2 put finishes
+  it('(b3-2d) streams cold >32 MiB unverified /agent/releases/* via FixedLengthStream without tee(), cancels body on HEAD, and holds singleFlight across 10 concurrent GETs', async () => {
+    const totalSize = 33 * MIB;
+    let headBodyCancelled = false;
+
+    fetchHandler = async (_url, init) => {
+      if (init?.method === 'HEAD') {
+        return new Response(
+          makeLargeStream(totalSize, MIB, 0x21, {
+            onCancel: () => {
+              headBodyCancelled = true;
+            },
+          }),
+          {
+            status: 200,
+            headers: { 'Content-Length': String(totalSize) },
+          },
+        );
+      }
+      return new Response(
+        makeLargeStream(totalSize, MIB, 0x22, {
+          forbidTee: true,
+        }),
+        {
+          status: 200,
+          headers: { 'Content-Length': String(totalSize) },
+        },
+      );
+    };
+
+    const reqUrl = 'https://downloads.photodew.com/agent/releases/v0.7.5/PhotoDew-Agent-macos-arm64.dmg';
+
+    // 1. Cold HEAD must cancel upstream body and do 0 R2 puts
+    const headRes = await worker.fetch(new Request(reqUrl, { method: 'HEAD' }), env, ctx);
+    await ctx.drain();
+    expect(headRes.status).toBe(200);
+    expect(headRes.headers.get('Content-Length')).toBe(String(totalSize));
+    expect(headBodyCancelled).toBe(true);
+    expect(bucket.puts).toHaveLength(0);
+
+    // 2. 10 concurrent cold GETs hold singleFlight until FixedLengthStream R2 put finishes
+    const fetchCountBeforeGets = fetchCalls.length;
+    const responses = await Promise.all(
+      Array.from({ length: 10 }, () => worker.fetch(new Request(reqUrl), env, ctx)),
+    );
+    await ctx.drain();
+
+    expect(fetchCalls.length - fetchCountBeforeGets).toBe(1);
+    expect(bucket.puts).toHaveLength(1);
+    expect(bucket.puts[0].viaFixedLengthStream).toBe(true);
+    expect(bucket.puts[0].size).toBe(totalSize);
+    expect(edgeCache.puts).toHaveLength(0); // > 32 MiB skips Edge Cache
+
+    for (const res of responses) {
+      expect(res.status).toBe(200);
+      expect(res.headers.get('Content-Length')).toBe(String(totalSize));
+      expect((await res.arrayBuffer()).byteLength).toBe(totalSize);
+    }
+  });
+
+  // B3-2 (e): mid-stream disconnect/error on cold > 32 MiB unverified asset -> 502, 0 R2 objects, zero unhandled rejections
+  it('(b3-2e) fails cleanly with 502, 0 R2 objects, and zero unhandled rejections on mid-stream error for cold >32 MiB unverified asset', async () => {
+    const totalSize = 33 * MIB;
+    fetchHandler = async () =>
+      new Response(
+        makeLargeStream(totalSize, MIB, 0x55, {
+          failAfterBytes: 10 * MIB,
+          forbidTee: true,
+        }),
+        {
+          status: 200,
+          headers: { 'Content-Length': String(totalSize) },
+        },
+      );
+
+    const res = await worker.fetch(
+      new Request('https://downloads.photodew.com/agent/releases/v0.7.5/PhotoDew-Agent-macos-amd64.dmg'),
+      env,
+      ctx,
+    );
+    await ctx.drain();
+
+    expect(res.status).toBe(502);
+    expect(bucket.puts).toHaveLength(0);
+    expect(bucket.store.has('agent/releases/v0.7.5/PhotoDew-Agent-macos-amd64.dmg')).toBe(false);
+    expect(edgeCache.puts).toHaveLength(0);
+  });
+
+  // B3-3 (f): fetchAndCacheFontBinary with missing Content-Length: <=32 MiB returns 200 WITH 64-hex X-Font-SHA256; >32 MiB cancels stream & returns 502 with 0 R2 puts
+  it('(b3-3f) enforces fail-closed X-Font-SHA256 when font upstream omits Content-Length (<=32 MiB succeeds with SHA-256; >32 MiB cancels and returns 502)', async () => {
+    const chunkedFontBytes = new TextEncoder().encode('OTTO-chunked-inter-400-valid-font-payload');
+    const expectedFontSha = createHash('sha256').update(chunkedFontBytes).digest('hex');
+
+    fetchHandler = async (url) => {
+      if (url.startsWith('https://fonts.googleapis.com/css2')) {
+        return new Response('@font-face { src: url(https://fonts.gstatic.com/s/inter/v18/no-cl.ttf) format("truetype"); }', {
+          status: 200,
+          headers: { 'Content-Type': 'text/css' },
+        });
+      }
+      if (url === 'https://fonts.gstatic.com/s/inter/v18/no-cl.ttf') {
+        return new Response(
+          makeChunkedStream([chunkedFontBytes.subarray(0, 15), chunkedFontBytes.subarray(15)]),
+          {
+            status: 200,
+            // Intentionally omit Content-Length
+          },
+        );
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const okRes = await worker.fetch(
+      new Request('https://fonts.photodew.com/download/inter/400.ttf'),
+      env,
+      ctx,
+    );
+    await ctx.drain();
+
+    expect(okRes.status).toBe(200);
+    expect(okRes.headers.get('X-Font-SHA256')).toMatch(/^[0-9a-f]{64}$/);
+    expect(okRes.headers.get('X-Font-SHA256')).toBe(expectedFontSha);
+    expect(new Uint8Array(await okRes.arrayBuffer())).toEqual(chunkedFontBytes);
+    expect(bucket.puts).toHaveLength(1);
+    expect(bucket.puts[0].options.customMetadata.sha256).toBe(expectedFontSha);
+    expect(edgeCache.puts).toHaveLength(1);
+
+    // Oversized (> 32 MiB) font with omitted Content-Length must cancel stream and return 502 with 0 R2 puts
+    let oversizedCancelled = false;
+    fetchHandler = async (url) => {
+      if (url.startsWith('https://fonts.googleapis.com/css2')) {
+        return new Response('@font-face { src: url(https://fonts.gstatic.com/s/inter/v18/huge-no-cl.ttf) format("truetype"); }', {
+          status: 200,
+          headers: { 'Content-Type': 'text/css' },
+        });
+      }
+      if (url === 'https://fonts.gstatic.com/s/inter/v18/huge-no-cl.ttf') {
+        return new Response(
+          makeLargeStream(34 * MIB, MIB, 0x99, {
+            onCancel: () => {
+              oversizedCancelled = true;
+            },
+          }),
+          {
+            status: 200,
+            // Intentionally omit Content-Length
+          },
+        );
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const putsBeforeOversized = bucket.puts.length;
+    const edgePutsBeforeOversized = edgeCache.puts.length;
+    const hugeFontRes = await worker.fetch(
+      new Request('https://fonts.photodew.com/download/inter/700.ttf'),
+      env,
+      ctx,
+    );
+    await ctx.drain();
+
+    expect(hugeFontRes.status).toBe(502);
+    expect(oversizedCancelled).toBe(true);
+    expect(bucket.puts.length).toBe(putsBeforeOversized);
+    expect(edgeCache.puts.length).toBe(edgePutsBeforeOversized);
+    expect(bucket.store.has('ttf/inter/700.ttf')).toBe(false);
+  });
+
+  // Ensure MockR2Bucket strictly rejects non-FixedLengthStream ReadableStream uploads
+  it('(mock-r2-contract) MockR2Bucket.put rejects plain ReadableStream that is not a FixedLengthStream', async () => {
+    const plainStream = makeChunkedStream(['raw-stream']);
+    await expect(bucket.put('test/raw.bin', plainStream)).rejects.toThrow(/FixedLengthStream/);
   });
 });

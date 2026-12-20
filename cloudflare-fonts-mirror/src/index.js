@@ -22,9 +22,192 @@ const LEGACY_UA = 'Mozilla/5.0';
 
 export const CANONICAL_CACHE_ORIGIN = 'https://fonts.photodew.com';
 export const MAX_EDGE_CACHE_BYTES = 32 * 1024 * 1024; // 32 MiB
+export const MAX_FONT_BYTES = 32 * 1024 * 1024; // 32 MiB
 export const MAX_R2_OBJECT_BYTES = 200 * 1024 * 1024; // 200 MiB
+export const MIN_MULTIPART_PART_BYTES = 5 * 1024 * 1024; // 5 MiB (Cloudflare R2 minimum for non-final parts)
+export const DEFAULT_MULTIPART_PART_BYTES = 8 * 1024 * 1024; // 8 MiB
 
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 const ALLOWED_TIER1_LICENSES = new Set(['OFL-1.1', 'Apache-2.0', 'MIT', 'UFL-1.0', 'CC0-1.0']);
+
+// Pure-JS FIPS 180-4 incremental SHA-256 (zero external dependencies).
+const SHA256_K = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]);
+
+export class StreamingSha256 {
+  constructor() {
+    this._h0 = 0x6a09e667;
+    this._h1 = 0xbb67ae85;
+    this._h2 = 0x3c6ef372;
+    this._h3 = 0xa54ff53a;
+    this._h4 = 0x510e527f;
+    this._h5 = 0x9b05688c;
+    this._h6 = 0x1f83d9ab;
+    this._h7 = 0x5be0cd19;
+    this._block = new Uint8Array(64);
+    this._blockLen = 0;
+    this._w = new Uint32Array(64);
+    this._totalBytes = 0;
+    this._finalized = false;
+  }
+
+  _compress(buf, offset) {
+    const w = this._w;
+    for (let i = 0; i < 16; i += 1) {
+      const p = offset + (i << 2);
+      w[i] = ((buf[p] << 24) | (buf[p + 1] << 16) | (buf[p + 2] << 8) | buf[p + 3]) >>> 0;
+    }
+    for (let i = 16; i < 64; i += 1) {
+      const w15 = w[i - 15];
+      const s0 = ((w15 >>> 7) | (w15 << 25)) ^ ((w15 >>> 18) | (w15 << 14)) ^ (w15 >>> 3);
+      const w2 = w[i - 2];
+      const s1 = ((w2 >>> 17) | (w2 << 15)) ^ ((w2 >>> 19) | (w2 << 13)) ^ (w2 >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+
+    let a = this._h0;
+    let b = this._h1;
+    let c = this._h2;
+    let d = this._h3;
+    let e = this._h4;
+    let f = this._h5;
+    let g = this._h6;
+    let h = this._h7;
+
+    for (let i = 0; i < 64; i += 1) {
+      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) >>> 0;
+
+      h = g;
+      g = f;
+      f = e;
+      e = (d + temp1) >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (temp1 + temp2) >>> 0;
+    }
+
+    this._h0 = (this._h0 + a) >>> 0;
+    this._h1 = (this._h1 + b) >>> 0;
+    this._h2 = (this._h2 + c) >>> 0;
+    this._h3 = (this._h3 + d) >>> 0;
+    this._h4 = (this._h4 + e) >>> 0;
+    this._h5 = (this._h5 + f) >>> 0;
+    this._h6 = (this._h6 + g) >>> 0;
+    this._h7 = (this._h7 + h) >>> 0;
+  }
+
+  update(chunk) {
+    if (this._finalized) {
+      throw new Error('StreamingSha256 cannot be updated after digestHex()');
+    }
+    const data = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
+    const len = data.byteLength;
+    if (len === 0) return this;
+
+    this._totalBytes += len;
+    let offset = 0;
+
+    if (this._blockLen > 0) {
+      const need = 64 - this._blockLen;
+      if (len < need) {
+        this._block.set(data, this._blockLen);
+        this._blockLen += len;
+        return this;
+      }
+      this._block.set(data.subarray(0, need), this._blockLen);
+      this._compress(this._block, 0);
+      this._blockLen = 0;
+      offset = need;
+    }
+
+    while (offset + 64 <= len) {
+      this._compress(data, offset);
+      offset += 64;
+    }
+
+    if (offset < len) {
+      const rem = len - offset;
+      this._block.set(data.subarray(offset), 0);
+      this._blockLen = rem;
+    }
+    return this;
+  }
+
+  digestHex() {
+    if (!this._finalized) {
+      this._finalized = true;
+      const bitLen = BigInt(this._totalBytes) * 8n;
+      this._block[this._blockLen] = 0x80;
+      this._blockLen += 1;
+
+      if (this._blockLen > 56) {
+        this._block.fill(0, this._blockLen, 64);
+        this._compress(this._block, 0);
+        this._blockLen = 0;
+      }
+      this._block.fill(0, this._blockLen, 56);
+
+      const view = new DataView(this._block.buffer, this._block.byteOffset, 64);
+      view.setUint32(56, Number((bitLen >> 32n) & 0xffffffffn), false);
+      view.setUint32(60, Number(bitLen & 0xffffffffn), false);
+      this._compress(this._block, 0);
+    }
+
+    const words = [this._h0, this._h1, this._h2, this._h3, this._h4, this._h5, this._h6, this._h7];
+    return words.map((w) => w.toString(16).padStart(8, '0')).join('');
+  }
+}
+
+function createIncrementalSha256() {
+  // Prefer native Cloudflare Workers crypto.DigestStream when available; fall back to pure-JS FIPS 180-4 StreamingSha256.
+  if (typeof crypto !== 'undefined' && typeof crypto.DigestStream === 'function') {
+    const digestStream = new crypto.DigestStream('SHA-256');
+    digestStream.digest.catch(() => {});
+    const writer = digestStream.getWriter();
+    return {
+      async update(u8) {
+        await writer.write(u8);
+      },
+      async digestHex() {
+        await writer.close();
+        const digest = await digestStream.digest;
+        return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+      },
+      async abort() {
+        try {
+          await writer.abort();
+        } catch {
+          // ignore
+        }
+      },
+    };
+  }
+
+  const hasher = new StreamingSha256();
+  return {
+    async update(u8) {
+      hasher.update(u8);
+    },
+    async digestHex() {
+      return hasher.digestHex();
+    },
+    async abort() {},
+  };
+}
 
 // Authoritative pinned ONNX Runtime v1.23.1 platform archives matching internal/models/infer.go.
 // Official SHA-256 digests verified from GitHub Releases API:
@@ -86,6 +269,24 @@ export function __resetCachesForTest() {
   inFlight.clear();
 }
 
+async function cancelStreamSafe(body) {
+  if (!body || typeof body.cancel !== 'function') return;
+  try {
+    await body.cancel();
+  } catch {
+    // ignore stream cancellation errors
+  }
+}
+
+async function abortMultipartSafe(multipart) {
+  if (!multipart || typeof multipart.abort !== 'function') return;
+  try {
+    await multipart.abort();
+  } catch {
+    // ignore multipart abort errors
+  }
+}
+
 async function sha256Hex(buffer) {
   const digest = await crypto.subtle.digest('SHA-256', buffer);
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -124,10 +325,11 @@ async function matchEdgeCache(request, cacheKeyUrl) {
     if (!headers.has(k)) headers.set(k, v);
   }
   headers.set('X-Cache', 'EDGE-HIT');
-  return new Response(request.method === 'HEAD' ? null : hit.body, {
-    status: hit.status,
-    headers,
-  });
+  if (request.method === 'HEAD') {
+    await cancelStreamSafe(hit.body);
+    return new Response(null, { status: hit.status, headers });
+  }
+  return new Response(hit.body, { status: hit.status, headers });
 }
 
 async function putEdgeCache(request, ctx, cacheKeyUrl, response) {
@@ -188,26 +390,7 @@ function parseByteRange(rangeHeader, totalSize) {
 }
 
 function createFixedLengthStream(expectedLength) {
-  if (typeof FixedLengthStream === 'function') {
-    return new FixedLengthStream(expectedLength);
-  }
-  let written = 0;
-  return new TransformStream({
-    transform(chunk, controller) {
-      const u8 = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
-      written += u8.byteLength;
-      if (written > expectedLength) {
-        controller.error(new Error(`Stream exceeded declared length ${expectedLength}`));
-        return;
-      }
-      controller.enqueue(u8);
-    },
-    flush(controller) {
-      if (written !== expectedLength) {
-        controller.error(new Error(`Stream truncated: expected ${expectedLength}, got ${written}`));
-      }
-    },
-  });
+  return new FixedLengthStream(expectedLength);
 }
 
 async function readBoundedSinglePass(body, expectedLength, maxBytes) {
@@ -215,11 +398,7 @@ async function readBoundedSinglePass(body, expectedLength, maxBytes) {
     return { ok: false, reason: 'empty_body' };
   }
   if (expectedLength !== null && expectedLength > maxBytes) {
-    try {
-      await body.cancel();
-    } catch {
-      // ignore cancel errors
-    }
+    await cancelStreamSafe(body);
     return { ok: false, reason: 'too_large' };
   }
 
@@ -233,7 +412,7 @@ async function readBoundedSinglePass(body, expectedLength, maxBytes) {
         if (done) break;
         const u8 = value instanceof Uint8Array ? value : new Uint8Array(value);
         if (offset + u8.byteLength > expectedLength) {
-          await reader.cancel();
+          await reader.cancel().catch(() => {});
           return { ok: false, reason: 'length_mismatch' };
         }
         out.set(u8, offset);
@@ -253,7 +432,7 @@ async function readBoundedSinglePass(body, expectedLength, maxBytes) {
       const u8 = value instanceof Uint8Array ? value : new Uint8Array(value);
       total += u8.byteLength;
       if (total > maxBytes) {
-        await reader.cancel();
+        await reader.cancel().catch(() => {});
         return { ok: false, reason: 'too_large' };
       }
       chunks.push(u8);
@@ -268,6 +447,105 @@ async function readBoundedSinglePass(body, expectedLength, maxBytes) {
       offset += c.byteLength;
     }
     return { ok: true, bytes: merged };
+  } catch {
+    await reader.cancel().catch(() => {});
+    return { ok: false, reason: 'stream_error' };
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+async function streamVerifiedToR2Multipart(
+  bucket,
+  r2Key,
+  body,
+  declaredLength,
+  expectedSha256,
+  ct,
+  customMetadata = {},
+  partSize = DEFAULT_MULTIPART_PART_BYTES,
+) {
+  if (!body) {
+    return { status: 502, error: 'Upstream returned empty body' };
+  }
+  const effectivePartSize = Math.max(MIN_MULTIPART_PART_BYTES, Math.min(partSize, DEFAULT_MULTIPART_PART_BYTES));
+  let multipart;
+  try {
+    multipart = await bucket.createMultipartUpload(r2Key, {
+      httpMetadata: { contentType: ct, cacheControl: 'public, max-age=31536000, immutable' },
+      customMetadata: { ...customMetadata, sha256: expectedSha256.toLowerCase() },
+    });
+  } catch {
+    await cancelStreamSafe(body);
+    return { status: 502, error: 'Failed to initialize R2 multipart upload' };
+  }
+
+  const hasher = createIncrementalSha256();
+  const partBuf = new Uint8Array(effectivePartSize);
+  let partOffset = 0;
+  let partNumber = 1;
+  let totalBytes = 0;
+  const uploadedParts = [];
+
+  const reader = body.getReader();
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const u8 = value instanceof Uint8Array ? value : new Uint8Array(value);
+      if (u8.byteLength === 0) continue;
+
+      totalBytes += u8.byteLength;
+      if (totalBytes > MAX_R2_OBJECT_BYTES || (declaredLength !== null && totalBytes > declaredLength)) {
+        await reader.cancel().catch(() => {});
+        await hasher.abort();
+        await abortMultipartSafe(multipart);
+        return { status: 502, error: 'Upstream asset exceeded maximum allowed size' };
+      }
+
+      await hasher.update(u8);
+
+      let srcOffset = 0;
+      while (srcOffset < u8.byteLength) {
+        const space = effectivePartSize - partOffset;
+        const take = Math.min(space, u8.byteLength - srcOffset);
+        partBuf.set(u8.subarray(srcOffset, srcOffset + take), partOffset);
+        partOffset += take;
+        srcOffset += take;
+        if (partOffset === effectivePartSize) {
+          const uploaded = await multipart.uploadPart(partNumber, partBuf);
+          uploadedParts.push(uploaded);
+          partNumber += 1;
+          partOffset = 0;
+        }
+      }
+    }
+
+    if (totalBytes === 0 || (declaredLength !== null && totalBytes !== declaredLength)) {
+      await hasher.abort();
+      await abortMultipartSafe(multipart);
+      return { status: 502, error: 'Upstream asset stream length mismatch' };
+    }
+
+    if (partOffset > 0) {
+      const uploaded = await multipart.uploadPart(partNumber, partBuf.subarray(0, partOffset));
+      uploadedParts.push(uploaded);
+      partOffset = 0;
+    }
+
+    const actualSha = await hasher.digestHex();
+    if (!SHA256_HEX_RE.test(actualSha) || actualSha.toLowerCase() !== expectedSha256.toLowerCase()) {
+      await abortMultipartSafe(multipart);
+      return { status: 502, error: 'Upstream SHA-256 verification failed' };
+    }
+
+    await multipart.complete(uploadedParts);
+    return { status: 200, storedInR2: true, sha: actualSha, totalBytes };
+  } catch {
+    await reader.cancel().catch(() => {});
+    await hasher.abort();
+    await abortMultipartSafe(multipart);
+    return { status: 502, error: 'Upstream verified stream failed' };
   } finally {
     reader.releaseLock();
   }
@@ -292,14 +570,18 @@ async function serveFromR2(request, env, r2Key, defaultContentType, extraHeaders
   if (request.method === 'HEAD') {
     const head = await env.FONTS_BUCKET.head(r2Key);
     if (!head) return null;
-    return respond(null, 200, {
+    const headers = {
       'Content-Type': head.httpMetadata?.contentType || defaultContentType,
       'Content-Length': String(head.size),
       'Accept-Ranges': 'bytes',
       'Cache-Control': 'public, max-age=31536000, immutable',
       'X-Cache': 'HIT',
       ...extraHeaders,
-    });
+    };
+    if (head.customMetadata?.sha256 && !headers['X-Font-SHA256'] && !headers['X-Content-SHA256']) {
+      headers['X-Content-SHA256'] = head.customMetadata.sha256;
+    }
+    return respond(null, 200, headers);
   }
 
   if (isRangeRequest(request)) {
@@ -394,7 +676,10 @@ async function fetchGoogleCss(family, weight, sampleText, ua) {
     cssUrl.searchParams.set('family', att.spec);
     if (att.text) cssUrl.searchParams.set('text', att.text);
     const res = await fetch(cssUrl.toString(), { headers: { 'User-Agent': ua } });
-    if (!res.ok) continue;
+    if (!res.ok) {
+      await cancelStreamSafe(res.body);
+      continue;
+    }
     const css = await res.text();
     if (css.includes('fonts.gstatic.com/')) {
       return css;
@@ -420,7 +705,10 @@ function contentTypeForUrl(u, fallback = 'font/ttf') {
 
 async function resolveFontsourceUrls(id, requestedWeight, preferredSubset) {
   const res = await fetch(`https://api.fontsource.org/v1/fonts/${encodeURIComponent(id)}`);
-  if (!res.ok) return null;
+  if (!res.ok) {
+    await cancelStreamSafe(res.body);
+    return null;
+  }
   const meta = await res.json();
   const variants = meta.variants || {};
   const availWeights = Object.keys(variants);
@@ -538,7 +826,10 @@ async function handlePreviewWoff2(request, env, ctx, id, url) {
     if (!fontUrl) return { status: 404, error: 'No woff2 preview found' };
 
     const fontRes = await fetch(fontUrl);
-    if (!fontRes.ok) return { status: 502, error: 'Upstream font fetch failed' };
+    if (!fontRes.ok) {
+      await cancelStreamSafe(fontRes.body);
+      return { status: 502, error: 'Upstream font fetch failed' };
+    }
 
     const declaredLength = parseContentLength(fontRes.headers);
     if (declaredLength === null || declaredLength > MAX_R2_OBJECT_BYTES) {
@@ -567,15 +858,21 @@ async function handlePreviewWoff2(request, env, ctx, id, url) {
   }
   if (result.bypass) {
     let stream = null;
-    if (request.method !== 'HEAD') {
+    if (request.method === 'HEAD') {
       if (!result.streamClaimed) {
         result.streamClaimed = true;
-        stream = result.stream;
-      } else {
-        const directRes = await fetch(result.upstreamUrl);
-        if (!directRes.ok) return { response: respond('Upstream font fetch failed', 502), cacheKeyUrl: null };
-        stream = directRes.body;
+        await cancelStreamSafe(result.stream);
       }
+    } else if (!result.streamClaimed) {
+      result.streamClaimed = true;
+      stream = result.stream;
+    } else {
+      const directRes = await fetch(result.upstreamUrl);
+      if (!directRes.ok) {
+        await cancelStreamSafe(directRes.body);
+        return { response: respond('Upstream font fetch failed', 502), cacheKeyUrl: null };
+      }
+      stream = directRes.body;
     }
     return {
       response: respond(stream, 200, {
@@ -598,6 +895,8 @@ async function handlePreviewWoff2(request, env, ctx, id, url) {
   };
 }
 
+// B3-3: Hard invariant — NEVER return 200 OK from fetchAndCacheFontBinary without a valid 64-hex X-Font-SHA256.
+// Missing Content-Length streams are read bounded up to MAX_FONT_BYTES (32 MiB); exceeding 32 MiB cancels and returns 502.
 async function fetchAndCacheFontBinary(request, env, r2Key, resolveUrl, family, weight) {
   const result = await singleFlight(`font:${r2Key}`, async () => {
     const resolved = await resolveUrl();
@@ -609,27 +908,26 @@ async function fetchAndCacheFontBinary(request, env, r2Key, resolveUrl, family, 
 
     const fontRes = await fetch(fontUrl);
     if (!fontRes.ok) {
+      await cancelStreamSafe(fontRes.body);
       return { status: 502, error: 'Upstream font download failed' };
     }
 
     const declaredLength = parseContentLength(fontRes.headers);
-    if (declaredLength === null || declaredLength > MAX_R2_OBJECT_BYTES) {
-      return {
-        status: 200,
-        stream: fontRes.body,
-        streamClaimed: false,
-        bypass: true,
-        upstreamUrl: fontUrl,
-        contentType: ct,
-      };
+    if (declaredLength !== null && declaredLength > MAX_FONT_BYTES) {
+      await cancelStreamSafe(fontRes.body);
+      return { status: 502, error: 'Upstream font exceeds maximum allowed size' };
     }
 
-    const read = await readBoundedSinglePass(fontRes.body, declaredLength, MAX_R2_OBJECT_BYTES);
-    if (!read.ok) {
-      return { status: 502, error: 'Upstream font stream integrity error' };
+    const read = await readBoundedSinglePass(fontRes.body, declaredLength, MAX_FONT_BYTES);
+    if (!read.ok || !read.bytes || read.bytes.byteLength === 0) {
+      return { status: 502, error: 'Upstream font stream integrity error or exceeds 32 MiB limit' };
     }
 
     const sha = await sha256Hex(read.bytes);
+    if (!SHA256_HEX_RE.test(sha)) {
+      return { status: 502, error: 'Font SHA-256 verification failed' };
+    }
+
     await env.FONTS_BUCKET.put(r2Key, read.bytes, {
       httpMetadata: { contentType: ct, cacheControl: 'public, max-age=31536000, immutable' },
       customMetadata: { sha256: sha, family, weight },
@@ -637,26 +935,8 @@ async function fetchAndCacheFontBinary(request, env, r2Key, resolveUrl, family, 
     return { status: 200, bytes: read.bytes, sha, contentType: ct };
   });
 
-  if (result.error) {
-    return respond(result.error, result.status);
-  }
-  if (result.bypass) {
-    let stream = null;
-    if (request.method !== 'HEAD') {
-      if (!result.streamClaimed) {
-        result.streamClaimed = true;
-        stream = result.stream;
-      } else {
-        const directRes = await fetch(result.upstreamUrl);
-        if (!directRes.ok) return respond('Upstream font download failed', 502);
-        stream = directRes.body;
-      }
-    }
-    return respond(stream, 200, {
-      'Content-Type': result.contentType,
-      'Cache-Control': 'no-store',
-      'X-Cache': 'BYPASS',
-    });
+  if (result.error || !SHA256_HEX_RE.test(result.sha || '')) {
+    return respond(result.error || 'Font SHA-256 unavailable', result.status || 502);
   }
   return respond(request.method === 'HEAD' ? null : result.bytes, 200, {
     'Content-Type': result.contentType,
@@ -668,12 +948,38 @@ async function fetchAndCacheFontBinary(request, env, r2Key, resolveUrl, family, 
   });
 }
 
-async function fetchAndCacheUnverifiedAsset(request, env, ctx, r2Key, upstreamUrl, ct, customMetadata = {}, extraResponseHeaders = {}) {
+// B3-2: No tee() for > 32 MiB unverified assets; singleFlight lock is held throughout the FixedLengthStream R2 put;
+// leader and followers serve via serveFromR2 once R2 put completes; HEAD explicitly cancels any upstream body.
+async function fetchAndCacheUnverifiedAsset(request, env, _ctx, r2Key, upstreamUrl, ct, customMetadata = {}, extraResponseHeaders = {}) {
+  if (request.method === 'HEAD') {
+    const upRes = await fetch(upstreamUrl, {
+      method: 'HEAD',
+      headers: { 'User-Agent': 'PhotoDew-R2-Mirror/1.0' },
+    });
+    await cancelStreamSafe(upRes.body);
+    if (!upRes.ok) {
+      return respond('Upstream asset download failed', upRes.status === 404 ? 404 : 502);
+    }
+    const declaredLength = parseContentLength(upRes.headers);
+    const headers = {
+      'Content-Type': ct,
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      'X-Cache': 'MISS',
+      ...extraResponseHeaders,
+    };
+    if (declaredLength !== null) {
+      headers['Content-Length'] = String(declaredLength);
+    }
+    return respond(null, 200, headers);
+  }
+
   const result = await singleFlight(`asset:${r2Key}`, async () => {
     const upRes = await fetch(upstreamUrl, {
       headers: { 'User-Agent': 'PhotoDew-R2-Mirror/1.0' },
     });
     if (!upRes.ok) {
+      await cancelStreamSafe(upRes.body);
       return { status: upRes.status === 404 ? 404 : 502, error: 'Upstream asset download failed' };
     }
 
@@ -688,33 +994,33 @@ async function fetchAndCacheUnverifiedAsset(request, env, ctx, r2Key, upstreamUr
       };
     }
 
-    // For large known-length assets (> 32 MiB and <= 200 MiB), stream into R2 via FixedLengthStream
-    // concurrently while returning clientBranch immediately to avoid buffering the full payload in RAM.
-    if (declaredLength > MAX_EDGE_CACHE_BYTES && upRes.body && typeof upRes.body.tee === 'function') {
-      const [r2Branch, clientBranch] = upRes.body.tee();
+    // For > 32 MiB and <= 200 MiB known-length assets, stream directly into R2 via FixedLengthStream
+    // without tee() while holding the singleFlight lock until the R2 write finishes cleanly.
+    if (declaredLength > MAX_EDGE_CACHE_BYTES) {
+      if (!upRes.body) {
+        return { status: 502, error: 'Upstream asset returned empty body' };
+      }
       const fixed = createFixedLengthStream(declaredLength);
-      const r2WritePromise = Promise.all([
-        r2Branch.pipeTo(fixed.writable),
-        env.FONTS_BUCKET.put(r2Key, fixed.readable, {
-          httpMetadata: { contentType: ct, cacheControl: 'public, max-age=31536000, immutable' },
-          customMetadata,
-        }),
-      ]);
-      if (ctx && typeof ctx.waitUntil === 'function') {
-        ctx.waitUntil(r2WritePromise);
+      const pipePromise = upRes.body.pipeTo(fixed.writable);
+      const putPromise = env.FONTS_BUCKET.put(r2Key, fixed.readable, {
+        httpMetadata: { contentType: ct, cacheControl: 'public, max-age=31536000, immutable' },
+        customMetadata,
+      });
+      const settled = await Promise.allSettled([pipePromise, putPromise]);
+      const failed = settled.find((s) => s.status === 'rejected');
+      if (failed) {
+        await cancelStreamSafe(upRes.body);
+        return { status: 502, error: 'Upstream asset stream failed' };
       }
       return {
         status: 200,
-        streamedToR2: true,
-        r2WritePromise,
-        leaderStream: clientBranch,
-        leaderClaimed: false,
+        storedInR2: true,
         contentLength: declaredLength,
         contentType: ct,
       };
     }
 
-    const read = await readBoundedSinglePass(upRes.body, declaredLength, MAX_R2_OBJECT_BYTES);
+    const read = await readBoundedSinglePass(upRes.body, declaredLength, MAX_EDGE_CACHE_BYTES);
     if (!read.ok) {
       return { status: 502, error: 'Upstream asset stream integrity error' };
     }
@@ -730,17 +1036,18 @@ async function fetchAndCacheUnverifiedAsset(request, env, ctx, r2Key, upstreamUr
   }
   if (result.bypass) {
     let stream = null;
-    if (request.method !== 'HEAD') {
-      if (!result.streamClaimed) {
-        result.streamClaimed = true;
-        stream = result.stream;
-      } else {
-        const directRes = await fetch(upstreamUrl, {
-          headers: { 'User-Agent': 'PhotoDew-R2-Mirror/1.0' },
-        });
-        if (!directRes.ok) return respond('Upstream asset download failed', 502);
-        stream = directRes.body;
+    if (!result.streamClaimed) {
+      result.streamClaimed = true;
+      stream = result.stream;
+    } else {
+      const directRes = await fetch(upstreamUrl, {
+        headers: { 'User-Agent': 'PhotoDew-R2-Mirror/1.0' },
+      });
+      if (!directRes.ok) {
+        await cancelStreamSafe(directRes.body);
+        return respond('Upstream asset download failed', 502);
       }
+      stream = directRes.body;
     }
     return respond(stream, 200, {
       'Content-Type': result.contentType,
@@ -749,24 +1056,12 @@ async function fetchAndCacheUnverifiedAsset(request, env, ctx, r2Key, upstreamUr
       ...extraResponseHeaders,
     });
   }
-  if (result.streamedToR2) {
-    if (!result.leaderClaimed) {
-      result.leaderClaimed = true;
-      return respond(request.method === 'HEAD' ? null : result.leaderStream, 200, {
-        'Content-Type': result.contentType,
-        'Content-Length': String(result.contentLength),
-        'Accept-Ranges': 'bytes',
-        'Cache-Control': 'public, max-age=31536000, immutable',
-        'X-Cache': 'MISS',
-        ...extraResponseHeaders,
-      });
-    }
-    await result.r2WritePromise;
+  if (result.storedInR2) {
     const r2Hit = await serveFromR2(request, env, r2Key, result.contentType, extraResponseHeaders);
     if (r2Hit) return r2Hit;
     return respond('Cached asset unavailable', 502);
   }
-  return respond(request.method === 'HEAD' ? null : result.bytes, 200, {
+  return respond(result.bytes, 200, {
     'Content-Type': result.contentType,
     'Content-Length': String(result.bytes.byteLength),
     'Accept-Ranges': 'bytes',
@@ -776,58 +1071,63 @@ async function fetchAndCacheUnverifiedAsset(request, env, ctx, r2Key, upstreamUr
   });
 }
 
+// B3-1: Verified assets > 32 MiB or with unknown Content-Length stream via R2 Multipart Upload
+// (8 MiB parts, >= 5 MiB non-final parts) + incremental SHA-256, aborting on any error or hash mismatch.
 async function fetchAndCacheVerifiedAsset(request, env, r2Key, upstreamUrl, expectedSha256, ct, customMetadata = {}) {
   const result = await singleFlight(`verified:${r2Key}`, async () => {
     const upRes = await fetch(upstreamUrl, {
       headers: { 'User-Agent': 'PhotoDew-R2-Mirror/1.0' },
     });
     if (!upRes.ok) {
+      await cancelStreamSafe(upRes.body);
       return { status: upRes.status === 404 ? 404 : 502, error: 'Upstream download failed' };
     }
 
     const declaredLength = parseContentLength(upRes.headers);
     if (declaredLength !== null && declaredLength > MAX_R2_OBJECT_BYTES) {
-      try {
-        await upRes.body?.cancel();
-      } catch {
-        // ignore
-      }
+      await cancelStreamSafe(upRes.body);
       return { status: 502, error: 'Upstream asset exceeds maximum size' };
     }
 
-    const read = await readBoundedSinglePass(upRes.body, declaredLength, MAX_R2_OBJECT_BYTES);
-    if (!read.ok) {
-      return { status: 502, error: 'Upstream asset stream integrity error' };
-    }
+    // Small known-length verified assets (<= 32 MiB): single-pass bounded read + WebCrypto SHA-256 + R2 put.
+    if (declaredLength !== null && declaredLength <= MAX_EDGE_CACHE_BYTES) {
+      const read = await readBoundedSinglePass(upRes.body, declaredLength, MAX_EDGE_CACHE_BYTES);
+      if (!read.ok) {
+        return { status: 502, error: 'Upstream asset stream integrity error' };
+      }
 
-    const actualSha = await sha256Hex(read.bytes);
-    if (actualSha.toLowerCase() !== expectedSha256.toLowerCase()) {
-      return { status: 502, error: 'Upstream SHA-256 verification failed' };
-    }
+      const actualSha = await sha256Hex(read.bytes);
+      if (!SHA256_HEX_RE.test(actualSha) || actualSha.toLowerCase() !== expectedSha256.toLowerCase()) {
+        return { status: 502, error: 'Upstream SHA-256 verification failed' };
+      }
 
-    // Only persist to R2 when Content-Length is known and <= 200 MiB.
-    if (declaredLength !== null && declaredLength <= MAX_R2_OBJECT_BYTES) {
       await env.FONTS_BUCKET.put(r2Key, read.bytes, {
         httpMetadata: { contentType: ct, cacheControl: 'public, max-age=31536000, immutable' },
         customMetadata: { ...customMetadata, sha256: actualSha },
       });
-      return { status: 200, bytes: read.bytes, sha: actualSha, bypass: false };
+      return { status: 200, bytes: read.bytes, sha: actualSha };
     }
 
-    return { status: 200, bytes: read.bytes, sha: actualSha, bypass: true };
+    // > 32 MiB or unknown Content-Length: stream in <= 8 MiB R2 Multipart parts with incremental SHA-256.
+    return streamVerifiedToR2Multipart(
+      env.FONTS_BUCKET,
+      r2Key,
+      upRes.body,
+      declaredLength,
+      expectedSha256,
+      ct,
+      customMetadata,
+      DEFAULT_MULTIPART_PART_BYTES,
+    );
   });
 
   if (result.error) {
     return respond(result.error, result.status);
   }
-  if (result.bypass) {
-    return respond(request.method === 'HEAD' ? null : result.bytes, 200, {
-      'Content-Type': ct,
-      'Content-Length': String(result.bytes.byteLength),
-      'X-Content-SHA256': result.sha,
-      'Cache-Control': 'no-store',
-      'X-Cache': 'BYPASS',
-    });
+  if (result.storedInR2) {
+    const r2Hit = await serveFromR2(request, env, r2Key, ct);
+    if (r2Hit) return r2Hit;
+    return respond('Cached verified asset unavailable', 502);
   }
   return respond(request.method === 'HEAD' ? null : result.bytes, 200, {
     'Content-Type': ct,
@@ -859,27 +1159,30 @@ async function handleDownloadTtf(request, env, id, weight) {
 
   if (request.method === 'HEAD') {
     const head = await env.FONTS_BUCKET.head(r2Key);
-    if (head) {
+    if (head && SHA256_HEX_RE.test(head.customMetadata?.sha256 || '')) {
       return respond(null, 200, {
         'Content-Type': head.httpMetadata?.contentType || 'font/ttf',
         'Content-Length': String(head.size),
         'Accept-Ranges': 'bytes',
         'Cache-Control': 'public, max-age=31536000, immutable',
-        'X-Font-SHA256': head.customMetadata?.sha256 || '',
+        'X-Font-SHA256': head.customMetadata.sha256,
         'X-Cache': 'HIT',
       });
     }
   } else if (!isRangeRequest(request)) {
     const cached = await env.FONTS_BUCKET.get(r2Key);
-    if (cached) {
+    if (cached && SHA256_HEX_RE.test(cached.customMetadata?.sha256 || '')) {
       return respond(cached.body, 200, {
         'Content-Type': cached.httpMetadata?.contentType || 'font/ttf',
         'Content-Length': String(cached.size),
         'Accept-Ranges': 'bytes',
         'Cache-Control': 'public, max-age=31536000, immutable',
-        'X-Font-SHA256': cached.customMetadata?.sha256 || '',
+        'X-Font-SHA256': cached.customMetadata.sha256,
         'X-Cache': 'HIT',
       });
+    }
+    if (cached) {
+      await cancelStreamSafe(cached.body);
     }
   } else {
     const ranged = await serveFromR2(request, env, r2Key, 'font/ttf');
@@ -925,6 +1228,7 @@ async function resolveLatestAgentTag(env) {
       headers: { 'User-Agent': 'PhotoDew-R2-Mirror/1.0' },
     });
     const loc = res.headers.get('Location') || '';
+    await cancelStreamSafe(res.body);
     const m = loc.match(/\/releases\/tag\/(v\d+\.\d+\.\d+)/);
     if (m) {
       memLatestTag = m[1];
@@ -1123,6 +1427,9 @@ export default {
       if (hit) return hit;
       const obj = await env.FONTS_BUCKET.get('catalog.json');
       if (!obj) return respond('Catalog not synced yet', 503);
+      if (request.method === 'HEAD') {
+        await cancelStreamSafe(obj.body);
+      }
       response = respond(request.method === 'HEAD' ? null : obj.body, 200, {
         'Content-Type': 'application/json; charset=utf-8',
         'Content-Length': String(obj.size),
@@ -1136,6 +1443,9 @@ export default {
       if (hit) return hit;
       const obj = await env.FONTS_BUCKET.get('official.json');
       if (!obj) return respond('Official directory not synced yet', 503);
+      if (request.method === 'HEAD') {
+        await cancelStreamSafe(obj.body);
+      }
       response = respond(request.method === 'HEAD' ? null : obj.body, 200, {
         'Content-Type': 'application/json; charset=utf-8',
         'Content-Length': String(obj.size),
@@ -1150,6 +1460,9 @@ export default {
       if (hit) return hit;
       const obj = await env.FONTS_BUCKET.get(`specimens/${specimenMatch[1]}.png`);
       if (!obj) return respond('Specimen not found', 404);
+      if (request.method === 'HEAD') {
+        await cancelStreamSafe(obj.body);
+      }
       response = respond(request.method === 'HEAD' ? null : obj.body, 200, {
         'Content-Type': 'image/png',
         'Content-Length': String(obj.size),
