@@ -328,12 +328,14 @@ func (m *Manager) Install(id string) (InstalledRecord, error) {
 			return InstalledRecord{}, fmt.Errorf("mirror returned HTTP %d for weight %d", resp.StatusCode, w)
 		}
 
-		// Verify SHA-256 if provided by mirror
-		if expected := strings.TrimSpace(resp.Header.Get("X-Font-SHA256")); expected != "" {
-			sum := sha256.Sum256(body)
-			if hex.EncodeToString(sum[:]) != strings.ToLower(expected) {
-				return InstalledRecord{}, errors.New("font checksum mismatch")
-			}
+		// Require and verify X-Font-SHA256 header from mirror (fail-closed)
+		expected := strings.ToLower(strings.TrimSpace(resp.Header.Get("X-Font-SHA256")))
+		if len(expected) != 64 {
+			return InstalledRecord{}, errors.New("missing or invalid X-Font-SHA256 header")
+		}
+		sum := sha256.Sum256(body)
+		if hex.EncodeToString(sum[:]) != expected {
+			return InstalledRecord{}, errors.New("font checksum mismatch")
 		}
 
 		// Verify valid SFNT font binary before writing to OS font directory
@@ -410,6 +412,9 @@ func (m *Manager) Uninstall(id string) error {
 	if ok {
 		for _, regName := range rec.RegistryNames {
 			unregisterUserFontOS(regName)
+		}
+		for _, f := range rec.Files {
+			_ = os.Remove(f)
 		}
 	}
 	destDir := filepath.Join(m.installRoot, id)

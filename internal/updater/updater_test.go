@@ -8,7 +8,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestCompareSemver(t *testing.T) {
@@ -67,6 +71,8 @@ func TestCheckAndVerifySHA256(t *testing.T) {
 	m.client = ts.Client()
 	m.goos = "darwin"
 	m.goarch = "arm64"
+	m.allowInsecureHTTP = true
+	m.allowedDownloadHosts = map[string]bool{"127.0.0.1": true}
 
 	st, err := m.Check(true)
 	if err != nil {
@@ -118,5 +124,160 @@ func TestCheckViaRedirect(t *testing.T) {
 	wantSumsURL := "https://github.com/Utteria/photodew-agent/releases/download/v0.5.9/SHA256SUMS.txt"
 	if st.ChecksumsURL != wantSumsURL {
 		t.Fatalf("expected checksumsURL %q, got %q", wantSumsURL, st.ChecksumsURL)
+	}
+}
+
+func TestUpdaterFailClosedChecksums(t *testing.T) {
+	payload := []byte("update-binary-payload")
+	sumsMode := "missing_entry"
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/asset.dmg":
+			_, _ = w.Write(payload)
+		case "/SHA256SUMS.txt":
+			if sumsMode == "http500" {
+				http.Error(w, "boom", http.StatusInternalServerError)
+				return
+			}
+			_, _ = w.Write([]byte("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  other-asset.dmg\n"))
+		}
+	}))
+	defer ts.Close()
+
+	m := NewManager("0.5.1")
+	m.goos = "darwin"
+	m.goarch = "arm64"
+	m.allowInsecureHTTP = true
+	m.allowedDownloadHosts = map[string]bool{"127.0.0.1": true}
+
+	// 1. Empty ChecksumsURL must fail closed
+	if p, err := m.downloadAndVerify(Status{
+		AssetName:    "PhotoDew-Agent-macos-arm64.dmg",
+		AssetURL:     ts.URL + "/asset.dmg",
+		ChecksumsURL: "",
+	}); err == nil || !strings.Contains(err.Error(), "checksums URL") {
+		_ = os.RemoveAll(filepath.Dir(p))
+		t.Fatalf("expected checksums URL error when ChecksumsURL is empty, got err=%v", err)
+	}
+
+	// 2. Non-200 ChecksumsURL fetch must fail closed
+	sumsMode = "http500"
+	if p, err := m.downloadAndVerify(Status{
+		AssetName:    "PhotoDew-Agent-macos-arm64.dmg",
+		AssetURL:     ts.URL + "/asset.dmg",
+		ChecksumsURL: ts.URL + "/SHA256SUMS.txt",
+	}); err == nil || !strings.Contains(err.Error(), "checksums HTTP 500") {
+		_ = os.RemoveAll(filepath.Dir(p))
+		t.Fatalf("expected checksums HTTP 500 error, got err=%v", err)
+	}
+
+	// 3. Missing asset entry in SHA256SUMS.txt must fail closed
+	sumsMode = "missing_entry"
+	if p, err := m.downloadAndVerify(Status{
+		AssetName:    "PhotoDew-Agent-macos-arm64.dmg",
+		AssetURL:     ts.URL + "/asset.dmg",
+		ChecksumsURL: ts.URL + "/SHA256SUMS.txt",
+	}); err == nil || !strings.Contains(err.Error(), "missing SHA-256") {
+		_ = os.RemoveAll(filepath.Dir(p))
+		t.Fatalf("expected missing SHA-256 error, got err=%v", err)
+	}
+}
+
+func TestUpdaterURLAndRedirectAllowlist(t *testing.T) {
+	payload := []byte("evil-binary")
+	sum := sha256.Sum256(payload)
+	validHash := hex.EncodeToString(sum[:])
+
+	httpTarget := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(payload)
+	}))
+	defer httpTarget.Close()
+
+	// TLS server that redirects to plain HTTP (downgrade) or disallowed host
+	tlsSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/SHA256SUMS.txt":
+			_, _ = w.Write([]byte(validHash + "  PhotoDew-Agent-macos-arm64.dmg\n"))
+		case "/downgrade":
+			http.Redirect(w, r, httpTarget.URL+"/asset.dmg", http.StatusFound)
+		case "/evil-redirect":
+			http.Redirect(w, r, "https://evil.example.com/asset.dmg", http.StatusFound)
+		}
+	}))
+	defer tlsSrv.Close()
+
+	// Default production manager must reject non-allowlisted hosts and plain HTTP URLs
+	m := NewManager("0.5.1")
+	m.goos = "darwin"
+	m.goarch = "arm64"
+	if _, err := m.downloadAndVerify(Status{
+		AssetName:    "PhotoDew-Agent-macos-arm64.dmg",
+		AssetURL:     "http://downloads.photodew.com/agent/PhotoDew-Agent-macos-arm64.dmg",
+		ChecksumsURL: "https://downloads.photodew.com/agent/SHA256SUMS.txt",
+	}); err == nil || !strings.Contains(err.Error(), "disallowed URL scheme") {
+		t.Fatalf("expected plain HTTP AssetURL to be rejected by scheme allowlist, got %v", err)
+	}
+	if _, err := m.downloadAndVerify(Status{
+		AssetName:    "PhotoDew-Agent-macos-arm64.dmg",
+		AssetURL:     "https://evil.example.com/PhotoDew-Agent-macos-arm64.dmg",
+		ChecksumsURL: "https://downloads.photodew.com/agent/SHA256SUMS.txt",
+	}); err == nil || !strings.Contains(err.Error(), "disallowed download host") {
+		t.Fatalf("expected disallowed host AssetURL to be rejected, got %v", err)
+	}
+
+	// TLS server serving a redirect to HTTP (HTTPS->HTTP downgrade) must be blocked
+	mTLS := NewManager("0.5.1")
+	mTLS.client = tlsSrv.Client()
+	mTLS.goos = "darwin"
+	mTLS.goarch = "arm64"
+	mTLS.allowedDownloadHosts = map[string]bool{"127.0.0.1": true}
+	if p, err := mTLS.downloadAndVerify(Status{
+		AssetName:    "PhotoDew-Agent-macos-arm64.dmg",
+		AssetURL:     tlsSrv.URL + "/downgrade",
+		ChecksumsURL: tlsSrv.URL + "/SHA256SUMS.txt",
+	}); err == nil || !strings.Contains(err.Error(), "downgrade") {
+		_ = os.RemoveAll(filepath.Dir(p))
+		t.Fatalf("expected HTTPS->HTTP redirect downgrade to be blocked, got %v", err)
+	}
+
+	// TLS server serving a redirect to a disallowed host must be blocked
+	if p, err := mTLS.downloadAndVerify(Status{
+		AssetName:    "PhotoDew-Agent-macos-arm64.dmg",
+		AssetURL:     tlsSrv.URL + "/evil-redirect",
+		ChecksumsURL: tlsSrv.URL + "/SHA256SUMS.txt",
+	}); err == nil || !strings.Contains(err.Error(), "disallowed download host") {
+		_ = os.RemoveAll(filepath.Dir(p))
+		t.Fatalf("expected redirect to disallowed host to be blocked, got %v", err)
+	}
+}
+
+func TestUpdaterNoShellInjection(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell injection test applies to unix")
+	}
+	markerDir := t.TempDir()
+	markerFile := filepath.Join(markerDir, "pwned")
+
+	stageDir := filepath.Join(t.TempDir(), "x$(touch "+markerFile+")y")
+	if err := os.MkdirAll(stageDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fakeAsset := filepath.Join(stageDir, "PhotoDew-Agent-macos-arm64.dmg")
+	if err := os.WriteFile(fakeAsset, []byte("not-a-dmg"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	m := NewManager("0.5.1")
+	m.goos = "darwin"
+	m.goarch = "arm64"
+	_ = m.installAndRelaunch(fakeAsset)
+
+	// Wait briefly for the spawned /bin/sh child to evaluate its prologue/command
+	deadline := time.Now().Add(600 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(markerFile); err == nil {
+			t.Fatalf("POSIX shell injection occurred: marker file %s was created!", markerFile)
+		}
+		time.Sleep(30 * time.Millisecond)
 	}
 }
