@@ -21,8 +21,9 @@ import (
 
 // DefaultBaseURL serves verified ONNX models from PhotoDew's Cloudflare R2 CDN ($0 egress, China-friendly).
 const (
-	DefaultBaseURL  = "https://downloads.photodew.com/models/"
-	maxFinishedJobs = 200
+	DefaultBaseURL            = "https://downloads.photodew.com/models/"
+	maxFinishedJobs           = 200
+	DefaultMaxConcurrentInfer = 1
 )
 
 type InputSize struct {
@@ -103,9 +104,28 @@ type activeDownload struct {
 }
 
 type verifiedModelEntry struct {
-	mtime  time.Time
-	size   int64
-	sha256 string
+	mtime      time.Time
+	size       int64
+	sha256     string
+	inputName  string
+	outputName string
+	hasIONames bool
+}
+
+type ortSessionRunner interface {
+	Run(input []float32) ([]float32, error)
+	Destroy() error
+}
+
+type cachedORTSession struct {
+	modelID   string
+	modelPath string
+	sha256    string
+	inName    string
+	outName   string
+	inW       int
+	inH       int
+	session   ortSessionRunner
 }
 
 type Manager struct {
@@ -122,10 +142,14 @@ type Manager struct {
 	finishedJobSet   map[string]struct{}
 	active           map[string]*activeDownload
 	inferCancel      map[string]context.CancelFunc
+	inferSem         chan struct{}
 	lastErr          map[string]string
 	verifiedCache    map[string]verifiedModelEntry
 	onJobUpdate      func(Job)
 	inferRunner      func(ctx context.Context, modelPath, inName, outName string, inW, inH int, input []float32) ([]float32, error)
+	sessionFactory   func(modelPath, inName, outName string, inW, inH int) (ortSessionRunner, error)
+	sessionMu        sync.Mutex
+	activeSession    *cachedORTSession
 	Artifacts        *ArtifactStore
 }
 
@@ -230,10 +254,31 @@ func NewManager(dir string) *Manager {
 		finishedJobSet: make(map[string]struct{}),
 		active:         make(map[string]*activeDownload),
 		inferCancel:    make(map[string]context.CancelFunc),
+		inferSem:       make(chan struct{}, DefaultMaxConcurrentInfer),
 		lastErr:        make(map[string]string),
 		verifiedCache:  make(map[string]verifiedModelEntry),
 		Artifacts:      NewArtifactStore(),
 	}
+}
+
+// SetMaxConcurrentInfer configures the maximum number of heavy ONNX inferences
+// allowed to execute simultaneously. Values < 1 default to 1.
+func (m *Manager) SetMaxConcurrentInfer(n int) {
+	if n < 1 {
+		n = 1
+	}
+	m.mu.Lock()
+	m.inferSem = make(chan struct{}, n)
+	m.mu.Unlock()
+}
+
+func (m *Manager) getInferSem() chan struct{} {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.inferSem == nil {
+		m.inferSem = make(chan struct{}, DefaultMaxConcurrentInfer)
+	}
+	return m.inferSem
 }
 
 func cloneJob(j *Job) Job {
@@ -618,6 +663,7 @@ func (m *Manager) runDownload(ctx context.Context, spec catalogSpec, jobID strin
 	}
 
 	dst := m.modelPath(spec)
+	m.releaseSessionForModel(spec.ID)
 	if err := os.Rename(tmpPath, dst); err != nil {
 		_ = os.Remove(tmpPath)
 		fail("IO_ERROR", err.Error())
@@ -679,7 +725,8 @@ func (m *Manager) CancelJob(jobID string) (Job, bool) {
 	return cp, cancelled
 }
 
-// Remove deletes an installed model from disk and cancels any in-flight download.
+// Remove deletes an installed model from disk, cancels any in-flight download,
+// and releases any cached ORT session for that model.
 func (m *Manager) Remove(modelID string) (bool, error) {
 	m.mu.Lock()
 	spec, ok := m.byID[modelID]
@@ -696,6 +743,8 @@ func (m *Manager) Remove(modelID string) (bool, error) {
 	dst := m.modelPath(spec)
 	m.mu.Unlock()
 
+	m.releaseSessionForModel(modelID)
+
 	if err := os.Remove(dst); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return false, nil
@@ -703,6 +752,43 @@ func (m *Manager) Remove(modelID string) (bool, error) {
 		return false, err
 	}
 	return true, nil
+}
+
+// OpenModelFile opens an installed model file for streaming after verifying
+// via Lstat and open fd Stat that it is a non-empty regular non-symlink file.
+func (m *Manager) OpenModelFile(modelID string) (*os.File, os.FileInfo, ModelInfo, bool) {
+	m.mu.RLock()
+	spec, ok := m.byID[modelID]
+	m.mu.RUnlock()
+	if !ok {
+		return nil, nil, ModelInfo{}, false
+	}
+	p := m.modelPath(spec)
+	linfo, err := os.Lstat(p)
+	if err != nil || linfo.Mode()&os.ModeSymlink != 0 || !linfo.Mode().IsRegular() || linfo.Size() == 0 {
+		return nil, nil, ModelInfo{}, false
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, nil, ModelInfo{}, false
+	}
+	finfo, err := f.Stat()
+	if err != nil || !finfo.Mode().IsRegular() || !os.SameFile(linfo, finfo) || finfo.Size() == 0 {
+		_ = f.Close()
+		return nil, nil, ModelInfo{}, false
+	}
+	return f, finfo, ModelInfo{
+		ID:              spec.ID,
+		Tier:            spec.Tier,
+		File:            spec.File,
+		Bytes:           spec.Bytes,
+		SHA256:          spec.SHA256,
+		License:         spec.License,
+		Input:           spec.Input,
+		Installed:       true,
+		InstalledBytes:  finfo.Size(),
+		LicenseAccepted: true,
+	}, true
 }
 
 // ReadModelFile returns the raw bytes of an installed model by ID (never accepts file paths).
