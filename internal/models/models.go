@@ -13,11 +13,15 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 // DefaultBaseURL serves verified ONNX models from PhotoDew's Cloudflare R2 CDN ($0 egress, China-friendly).
-const DefaultBaseURL = "https://downloads.photodew.com/models/"
+const (
+	DefaultBaseURL  = "https://downloads.photodew.com/models/"
+	maxFinishedJobs = 200
+)
 
 type InputSize struct {
 	Width  int `json:"width"`
@@ -103,19 +107,22 @@ type verifiedModelEntry struct {
 }
 
 type Manager struct {
-	mu            sync.RWMutex
-	dir           string
-	baseURL       string
-	specs         []catalogSpec
-	byID          map[string]catalogSpec
-	client        *http.Client
-	jobs          map[string]*Job
-	active        map[string]*activeDownload
-	inferCancel   map[string]context.CancelFunc
-	lastErr       map[string]string
-	verifiedCache map[string]verifiedModelEntry
-	onJobUpdate   func(Job)
-	Artifacts     *ArtifactStore
+	mu               sync.RWMutex
+	dir              string
+	baseURL          string
+	specs            []catalogSpec
+	byID             map[string]catalogSpec
+	client           *http.Client
+	jobSeq           atomic.Uint64
+	jobs             map[string]*Job
+	finishedJobOrder []string
+	finishedJobSet   map[string]struct{}
+	active           map[string]*activeDownload
+	inferCancel      map[string]context.CancelFunc
+	lastErr          map[string]string
+	verifiedCache    map[string]verifiedModelEntry
+	onJobUpdate      func(Job)
+	Artifacts        *ArtifactStore
 }
 
 func defaultModelsDir() string {
@@ -137,17 +144,64 @@ func NewManager(dir string) *Manager {
 		byID[s.ID] = s
 	}
 	return &Manager{
-		dir:           dir,
-		baseURL:       DefaultBaseURL,
-		specs:         specs,
-		byID:          byID,
-		client:        &http.Client{Timeout: 10 * time.Minute},
-		jobs:          make(map[string]*Job),
-		active:        make(map[string]*activeDownload),
-		inferCancel:   make(map[string]context.CancelFunc),
-		lastErr:       make(map[string]string),
-		verifiedCache: make(map[string]verifiedModelEntry),
-		Artifacts:     NewArtifactStore(),
+		dir:            dir,
+		baseURL:        DefaultBaseURL,
+		specs:          specs,
+		byID:           byID,
+		client:         &http.Client{Timeout: 10 * time.Minute},
+		jobs:           make(map[string]*Job),
+		finishedJobSet: make(map[string]struct{}),
+		active:         make(map[string]*activeDownload),
+		inferCancel:    make(map[string]context.CancelFunc),
+		lastErr:        make(map[string]string),
+		verifiedCache:  make(map[string]verifiedModelEntry),
+		Artifacts:      NewArtifactStore(),
+	}
+}
+
+func cloneJob(j *Job) Job {
+	cp := *j
+	if j.Error != nil {
+		errCp := *j.Error
+		cp.Error = &errCp
+	}
+	return cp
+}
+
+func isFinishedJobState(state string) bool {
+	return state == "completed" || state == "failed" || state == "cancelled"
+}
+
+func (m *Manager) nextJobID(prefix, modelID string) string {
+	seq := m.jobSeq.Add(1)
+	return fmt.Sprintf("%s_%s_%d_%d", prefix, modelID, time.Now().UnixNano(), seq)
+}
+
+func (m *Manager) recordFinishedJobLocked(jobID string) {
+	j, ok := m.jobs[jobID]
+	if !ok || !isFinishedJobState(j.State) {
+		return
+	}
+	if m.finishedJobSet == nil {
+		m.finishedJobSet = make(map[string]struct{})
+	}
+	if _, already := m.finishedJobSet[jobID]; !already {
+		m.finishedJobSet[jobID] = struct{}{}
+		m.finishedJobOrder = append(m.finishedJobOrder, jobID)
+	}
+	for len(m.finishedJobOrder) > maxFinishedJobs {
+		oldestID := m.finishedJobOrder[0]
+		m.finishedJobOrder[0] = ""
+		m.finishedJobOrder = m.finishedJobOrder[1:]
+		delete(m.finishedJobSet, oldestID)
+		if oldJob, exists := m.jobs[oldestID]; exists && isFinishedJobState(oldJob.State) {
+			delete(m.jobs, oldestID)
+		}
+	}
+	if len(m.finishedJobOrder) == maxFinishedJobs && cap(m.finishedJobOrder) > maxFinishedJobs*2 {
+		compacted := make([]string, len(m.finishedJobOrder), maxFinishedJobs)
+		copy(compacted, m.finishedJobOrder)
+		m.finishedJobOrder = compacted
 	}
 }
 
@@ -311,17 +365,18 @@ func (m *Manager) StartDownload(modelID string, licenseAccepted bool) (Job, erro
 	}
 	// If already installed and non-empty, return completed job immediately.
 	if st, err := os.Stat(m.modelPath(spec)); err == nil && !st.IsDir() && st.Size() == spec.Bytes {
-		jobID := fmt.Sprintf("dl_%s_%d", spec.ID, time.Now().UnixNano())
+		jobID := m.nextJobID("dl", spec.ID)
 		j := &Job{ID: jobID, Kind: "model.download", State: "completed", Progress: 1, ModelID: spec.ID}
 		m.jobs[jobID] = j
+		m.recordFinishedJobLocked(jobID)
 		delete(m.lastErr, spec.ID)
-		cp := *j
+		cp := cloneJob(j)
 		m.mu.Unlock()
 		return cp, nil
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	jobID := fmt.Sprintf("dl_%s_%d", spec.ID, time.Now().UnixNano())
+	jobID := m.nextJobID("dl", spec.ID)
 	j := &Job{
 		ID:       jobID,
 		Kind:     "model.download",
@@ -332,7 +387,7 @@ func (m *Manager) StartDownload(modelID string, licenseAccepted bool) (Job, erro
 	m.jobs[jobID] = j
 	m.active[spec.ID] = &activeDownload{jobID: jobID, cancel: cancel}
 	delete(m.lastErr, spec.ID)
-	cp := *j
+	cp := cloneJob(j)
 	m.mu.Unlock()
 
 	go m.runDownload(ctx, spec, jobID)
@@ -342,7 +397,10 @@ func (m *Manager) StartDownload(modelID string, licenseAccepted bool) (Job, erro
 func (m *Manager) runDownload(ctx context.Context, spec catalogSpec, jobID string) {
 	fail := func(code, msg string) {
 		m.mu.Lock()
+		var cp Job
+		var emit bool
 		if j, ok := m.jobs[jobID]; ok {
+			prevState := j.State
 			if errors.Is(ctx.Err(), context.Canceled) {
 				j.State = "cancelled"
 			} else {
@@ -350,11 +408,19 @@ func (m *Manager) runDownload(ctx context.Context, spec catalogSpec, jobID strin
 				j.Error = &JobError{Code: code, Message: msg}
 				m.lastErr[spec.ID] = msg
 			}
+			m.recordFinishedJobLocked(jobID)
+			if prevState != "cancelled" {
+				cp = cloneJob(j)
+				emit = true
+			}
 		}
 		if act, ok := m.active[spec.ID]; ok && act.jobID == jobID {
 			delete(m.active, spec.ID)
 		}
 		m.mu.Unlock()
+		if emit {
+			m.emitJob(cp)
+		}
 	}
 
 	if err := os.MkdirAll(m.dir, 0o755); err != nil {
@@ -367,7 +433,7 @@ func (m *Manager) runDownload(ctx context.Context, spec catalogSpec, jobID strin
 		fail("REQUEST_ERROR", err.Error())
 		return
 	}
-	req.Header.Set("User-Agent", "PhotoDew-Agent/0.7.0")
+	req.Header.Set("User-Agent", "PhotoDew-Agent/0.7.5")
 	resp, err := m.client.Do(req)
 	if err != nil {
 		fail("NETWORK_ERROR", err.Error())
@@ -379,15 +445,15 @@ func (m *Manager) runDownload(ctx context.Context, spec catalogSpec, jobID strin
 		return
 	}
 
+	if strings.TrimSpace(spec.SHA256) == "" {
+		fail("CHECKSUM_MISSING", "model missing pinned SHA-256 checksum")
+		return
+	}
+
 	tmpPath := m.modelPath(spec) + fmt.Sprintf(".%d.part", time.Now().UnixNano())
 	f, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 	if err != nil {
 		fail("IO_ERROR", err.Error())
-		return
-	}
-
-	if strings.TrimSpace(spec.SHA256) == "" {
-		fail("CHECKSUM_MISSING", "model missing pinned SHA-256 checksum")
 		return
 	}
 
@@ -403,7 +469,8 @@ func (m *Manager) runDownload(ctx context.Context, spec catalogSpec, jobID strin
 	limitedBody := io.LimitReader(resp.Body, maxAllowed+1)
 	buf := make([]byte, 64*1024)
 	var written int64
-	var lastUpdate time.Time
+	lastEmitTime := time.Now()
+	lastEmitProgress := 0.0
 
 	for {
 		n, rErr := limitedBody.Read(buf)
@@ -422,17 +489,28 @@ func (m *Manager) runDownload(ctx context.Context, spec catalogSpec, jobID strin
 				return
 			}
 			_, _ = hasher.Write(buf[:n])
-			if total > 0 && time.Since(lastUpdate) > 120*time.Millisecond {
+			if total > 0 {
 				prog := float64(written) / float64(total)
 				if prog > 0.99 {
 					prog = 0.99
 				}
-				m.mu.Lock()
-				if j, ok := m.jobs[jobID]; ok {
-					j.Progress = prog
+				now := time.Now()
+				if prog-lastEmitProgress >= 0.05 || now.Sub(lastEmitTime) >= 250*time.Millisecond {
+					m.mu.Lock()
+					var cp Job
+					if j, ok := m.jobs[jobID]; ok {
+						j.Progress = prog
+						if j.State == "running" {
+							cp = cloneJob(j)
+						}
+					}
+					m.mu.Unlock()
+					if cp.ID != "" {
+						m.emitJob(cp)
+					}
+					lastEmitProgress = prog
+					lastEmitTime = now
 				}
-				m.mu.Unlock()
-				lastUpdate = time.Now()
 			}
 		}
 		if rErr == io.EOF {
@@ -471,7 +549,8 @@ func (m *Manager) runDownload(ctx context.Context, spec catalogSpec, jobID strin
 	if j, ok := m.jobs[jobID]; ok {
 		j.State = "completed"
 		j.Progress = 1
-		cp = *j
+		m.recordFinishedJobLocked(jobID)
+		cp = cloneJob(j)
 	}
 	if act, ok := m.active[spec.ID]; ok && act.jobID == jobID {
 		delete(m.active, spec.ID)
@@ -508,12 +587,9 @@ func (m *Manager) CancelJob(jobID string) (Job, bool) {
 	if j, ok := m.jobs[jobID]; ok {
 		if cancelled && (j.State == "queued" || j.State == "running") {
 			j.State = "cancelled"
+			m.recordFinishedJobLocked(jobID)
 		}
-		cp = *j
-		if j.Error != nil {
-			errCp := *j.Error
-			cp.Error = &errCp
-		}
+		cp = cloneJob(j)
 		found = true
 	}
 	m.mu.Unlock()

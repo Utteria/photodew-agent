@@ -14,7 +14,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -424,5 +426,360 @@ func TestModelDownloadEnforcesSizeLimit(t *testing.T) {
 	j = waitJobDone(t, m, j.ID)
 	if j.State != "failed" || j.Error == nil || j.Error.Code != "SIZE_LIMIT_EXCEEDED" {
 		t.Fatalf("expected SIZE_LIMIT_EXCEEDED failure, got %+v", j)
+	}
+}
+
+func TestRunDownloadEmitsSSEOnProgressFailureAndCancel(t *testing.T) {
+	// 1. Progress throttling (>=5% delta) + completion SSE events
+	t.Run("progress_and_complete", func(t *testing.T) {
+		const chunkCount = 20
+		const chunkSize = 16 * 1024 // 20 * 16 KiB = 320 KiB (each chunk = 5%)
+		payload := bytes.Repeat([]byte("P"), chunkCount*chunkSize)
+		sum := sha256.Sum256(payload)
+		validHash := hex.EncodeToString(sum[:])
+
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+			w.WriteHeader(http.StatusOK)
+			flusher, _ := w.(http.Flusher)
+			for i := 0; i < chunkCount; i++ {
+				_, _ = w.Write(payload[i*chunkSize : (i+1)*chunkSize])
+				if flusher != nil {
+					flusher.Flush()
+				}
+				time.Sleep(2 * time.Millisecond)
+			}
+		}))
+		defer ts.Close()
+
+		m := NewManager(t.TempDir())
+		m.baseURL = ts.URL + "/"
+		m.client = ts.Client()
+		spec := m.byID["u2netp"]
+		spec.Bytes = int64(len(payload))
+		spec.SHA256 = validHash
+		m.byID["u2netp"] = spec
+		m.specs[0] = spec
+
+		var evMu sync.Mutex
+		var events []Job
+		m.SetOnJobUpdate(func(j Job) {
+			evMu.Lock()
+			events = append(events, j)
+			evMu.Unlock()
+		})
+
+		job, err := m.StartDownload("u2netp", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := waitJobDone(t, m, job.ID)
+		if done.State != "completed" {
+			t.Fatalf("expected completed, got %+v", done)
+		}
+
+		evMu.Lock()
+		gotEvents := append([]Job(nil), events...)
+		evMu.Unlock()
+
+		var runningProgress []float64
+		sawCompleted := false
+		for _, ev := range gotEvents {
+			if ev.ID != job.ID {
+				continue
+			}
+			if ev.State == "running" && ev.Progress > 0 && ev.Progress < 1 {
+				runningProgress = append(runningProgress, ev.Progress)
+			}
+			if ev.State == "completed" && ev.Progress == 1 {
+				sawCompleted = true
+			}
+		}
+		if len(runningProgress) < 3 {
+			t.Fatalf("expected >= 3 throttled running progress SSE events, got %d (events=%+v)", len(runningProgress), gotEvents)
+		}
+		for i := 1; i < len(runningProgress); i++ {
+			if runningProgress[i] < runningProgress[i-1] {
+				t.Fatalf("progress events must be non-decreasing: %v", runningProgress)
+			}
+		}
+		if !sawCompleted {
+			t.Fatalf("expected completed SSE event, got %+v", gotEvents)
+		}
+	})
+
+	// 1b. Time-based progress throttle (>= 250ms even when delta < 5%)
+	t.Run("time_throttle_250ms", func(t *testing.T) {
+		payload := bytes.Repeat([]byte("T"), 1000)
+		sum := sha256.Sum256(payload)
+		validHash := hex.EncodeToString(sum[:])
+
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+			w.WriteHeader(http.StatusOK)
+			flusher, _ := w.(http.Flusher)
+			// Send 10 bytes (1% < 5%), wait 270ms, send another 10 bytes (2% < 5%), then the rest
+			_, _ = w.Write(payload[:10])
+			if flusher != nil {
+				flusher.Flush()
+			}
+			time.Sleep(270 * time.Millisecond)
+			_, _ = w.Write(payload[10:20])
+			if flusher != nil {
+				flusher.Flush()
+			}
+			time.Sleep(30 * time.Millisecond)
+			_, _ = w.Write(payload[20:])
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}))
+		defer ts.Close()
+
+		m := NewManager(t.TempDir())
+		m.baseURL = ts.URL + "/"
+		m.client = ts.Client()
+		spec := m.byID["u2netp"]
+		spec.Bytes = int64(len(payload))
+		spec.SHA256 = validHash
+		m.byID["u2netp"] = spec
+		m.specs[0] = spec
+
+		var evMu sync.Mutex
+		var smallProgEvents []Job
+		m.SetOnJobUpdate(func(j Job) {
+			if j.State == "running" && j.Progress > 0 && j.Progress < 0.05 {
+				evMu.Lock()
+				smallProgEvents = append(smallProgEvents, j)
+				evMu.Unlock()
+			}
+		})
+
+		job, err := m.StartDownload("u2netp", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := waitJobDone(t, m, job.ID)
+		if done.State != "completed" {
+			t.Fatalf("expected completed, got %+v", done)
+		}
+		evMu.Lock()
+		n := len(smallProgEvents)
+		evMu.Unlock()
+		if n < 1 {
+			t.Fatal("expected >= 1 time-throttled (<5% delta after >=250ms) running SSE event")
+		}
+	})
+
+	// 2. Failure emits SSE event with state="failed" and structured JobError
+	t.Run("failure_emits_sse", func(t *testing.T) {
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		defer ts.Close()
+
+		m := NewManager(t.TempDir())
+		m.baseURL = ts.URL + "/"
+		m.client = ts.Client()
+
+		failedCh := make(chan Job, 4)
+		m.SetOnJobUpdate(func(j Job) {
+			if j.State == "failed" {
+				failedCh <- j
+			}
+		})
+
+		job, err := m.StartDownload("u2netp", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := waitJobDone(t, m, job.ID)
+		if done.State != "failed" {
+			t.Fatalf("expected failed, got %+v", done)
+		}
+		select {
+		case ev := <-failedCh:
+			if ev.ID != job.ID || ev.State != "failed" || ev.Error == nil || ev.Error.Code != "HTTP_ERROR" {
+				t.Fatalf("unexpected failed SSE event: %+v", ev)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("expected runDownload failure to emit SSE event via m.emitJob")
+		}
+	})
+
+	// 3. Cancellation inside runDownload (triggered by Remove cancelling context directly) emits SSE cancelled event
+	t.Run("cancel_in_runDownload_emits_sse", func(t *testing.T) {
+		started := make(chan struct{})
+		release := make(chan struct{})
+		defer close(release)
+
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+			select {
+			case <-started:
+			default:
+				close(started)
+			}
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+		}))
+		defer ts.Close()
+
+		m := NewManager(t.TempDir())
+		m.baseURL = ts.URL + "/"
+		m.client = ts.Client()
+
+		cancelledCh := make(chan Job, 4)
+		m.SetOnJobUpdate(func(j Job) {
+			if j.State == "cancelled" {
+				cancelledCh <- j
+			}
+		})
+
+		job, err := m.StartDownload("u2netp", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-started:
+		case <-time.After(2 * time.Second):
+			t.Fatal("download handler never started")
+		}
+
+		// Remove cancels the download context directly without calling CancelJob
+		if _, err := m.Remove("u2netp"); err != nil {
+			t.Fatal(err)
+		}
+		done := waitJobDone(t, m, job.ID)
+		if done.State != "cancelled" {
+			t.Fatalf("expected cancelled state, got %+v", done)
+		}
+		select {
+		case ev := <-cancelledCh:
+			if ev.ID != job.ID || ev.State != "cancelled" {
+				t.Fatalf("unexpected cancelled SSE event: %+v", ev)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("expected runDownload cancellation to emit SSE event via m.emitJob")
+		}
+	})
+}
+
+func TestJobsFIFOCapPreservesActiveAndLatest200Finished(t *testing.T) {
+	dir := t.TempDir()
+	m := NewManager(dir)
+
+	// Seed already-installed u2netp matching spec.Bytes so StartDownload completes synchronously
+	// and exercises real finished-job tracking, plus failed downloads via mock server.
+	spec := m.byID["u2netp"]
+	spec.Bytes = 16
+	m.byID["u2netp"] = spec
+	m.specs[0] = spec
+	if err := os.WriteFile(filepath.Join(dir, spec.File), bytes.Repeat([]byte("X"), 16), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Seed active jobs (queued + running) that must NEVER be evicted
+	activeIDs := []string{"active_queued_1", "active_running_1", "active_running_2"}
+	m.mu.Lock()
+	m.jobs[activeIDs[0]] = &Job{ID: activeIDs[0], Kind: "model.download", State: "queued", ModelID: "silueta"}
+	m.jobs[activeIDs[1]] = &Job{ID: activeIDs[1], Kind: "model.download", State: "running", Progress: 0.4, ModelID: "silueta"}
+	m.jobs[activeIDs[2]] = &Job{ID: activeIDs[2], Kind: "model.infer", State: "running", Progress: 0.5, ModelID: "u2netp"}
+	m.mu.Unlock()
+
+	// Create 225 completed jobs via StartDownload (fast already-installed path)
+	finishedIDs := make([]string, 0, 230)
+	for i := 0; i < 225; i++ {
+		j, err := m.StartDownload("u2netp", true)
+		if err != nil {
+			t.Fatalf("StartDownload #%d failed: %v", i, err)
+		}
+		if j.State != "completed" {
+			t.Fatalf("expected completed job #%d, got %+v", i, j)
+		}
+		finishedIDs = append(finishedIDs, j.ID)
+	}
+
+	// Add 3 failed jobs and 2 cancelled jobs via mock server so all 3 finished states
+	// (completed / failed / cancelled) are exercised by FIFO pruning.
+	failSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "silueta") {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer failSrv.Close()
+	m.baseURL = failSrv.URL + "/"
+	m.client = failSrv.Client()
+	for i := 0; i < 3; i++ {
+		j, err := m.StartDownload("silueta", true)
+		if err != nil {
+			t.Fatalf("failed-path StartDownload #%d: %v", i, err)
+		}
+		done := waitJobDone(t, m, j.ID)
+		if done.State != "failed" {
+			t.Fatalf("expected failed job #%d, got %+v", i, done)
+		}
+		finishedIDs = append(finishedIDs, done.ID)
+	}
+	blockCh := make(chan struct{})
+	defer close(blockCh)
+	cancelSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		select {
+		case <-blockCh:
+		case <-r.Context().Done():
+		}
+	}))
+	defer cancelSrv.Close()
+	m.baseURL = cancelSrv.URL + "/"
+	m.client = cancelSrv.Client()
+	for i := 0; i < 2; i++ {
+		j, err := m.StartDownload("silueta", true)
+		if err != nil {
+			t.Fatalf("cancel-path StartDownload #%d: %v", i, err)
+		}
+		cj, ok := m.CancelJob(j.ID)
+		if !ok || cj.State != "cancelled" {
+			t.Fatalf("expected cancelled job #%d, got ok=%v job=%+v", i, ok, cj)
+		}
+		finishedIDs = append(finishedIDs, cj.ID)
+	}
+
+	// All 3 active jobs must still exist
+	for _, id := range activeIDs {
+		if j, ok := m.GetJob(id); !ok || (j.State != "queued" && j.State != "running") {
+			t.Fatalf("active job %s was unexpectedly evicted or altered: ok=%v job=%+v", id, ok, j)
+		}
+	}
+
+	// Oldest 30 finished jobs must be evicted (FIFO)
+	for i := 0; i < 30; i++ {
+		if _, ok := m.GetJob(finishedIDs[i]); ok {
+			t.Fatalf("expected oldest finished job #%d (%s) to be evicted by FIFO cap", i, finishedIDs[i])
+		}
+	}
+
+	// Latest 200 finished jobs must all be retained
+	for i := 30; i < 230; i++ {
+		if _, ok := m.GetJob(finishedIDs[i]); !ok {
+			t.Fatalf("expected recent finished job #%d (%s) to be retained", i, finishedIDs[i])
+		}
+	}
+
+	m.mu.RLock()
+	totalJobs := len(m.jobs)
+	m.mu.RUnlock()
+	if totalJobs != 200+len(activeIDs) {
+		t.Fatalf("expected exactly %d jobs in m.jobs (200 finished + %d active), got %d", 200+len(activeIDs), len(activeIDs), totalJobs)
 	}
 }

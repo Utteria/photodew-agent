@@ -275,7 +275,7 @@ func (s *Server) requireLoopbackHost(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.isAllowedHost(r.Host) {
 			s.recordAudit(r.Header.Get("Origin"), r.Method+" "+r.URL.Path, http.StatusForbidden, "host rejected")
-			http.Error(w, "host not allowed", http.StatusForbidden)
+			writeHTTPError(w, http.StatusForbidden, "HOST_NOT_ALLOWED", "host not allowed")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -301,7 +301,7 @@ func (s *Server) applyLocalGUIOnly(w http.ResponseWriter, r *http.Request) bool 
 	origin := r.Header.Get("Origin")
 	if !s.isLocalGUIOrigin(origin) {
 		s.recordAudit(origin, r.Method+" "+r.URL.Path, http.StatusForbidden, "local dashboard api rejected external origin")
-		http.Error(w, "origin not allowed", http.StatusForbidden)
+		writeHTTPError(w, http.StatusForbidden, "ORIGIN_NOT_ALLOWED", "origin not allowed")
 		return false
 	}
 	if origin != "" {
@@ -338,12 +338,12 @@ func (s *Server) applyCORS(w http.ResponseWriter, r *http.Request) bool {
 	if origin != "" {
 		if !s.isOriginAllowed(origin) {
 			s.recordAudit(origin, r.Method+" "+r.URL.Path, http.StatusForbidden, "origin rejected")
-			http.Error(w, "origin not allowed", http.StatusForbidden)
+			writeHTTPError(w, http.StatusForbidden, "ORIGIN_NOT_ALLOWED", "origin not allowed")
 			return false
 		}
 		w.Header().Set("Access-Control-Allow-Origin", origin)
 		w.Header().Set("Vary", "Origin")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Photoia-Token, X-Photoia-Width, X-Photoia-Height")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-PhotoDew-Token, X-Photoia-Token, X-Photoia-Width, X-Photoia-Height")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
 		if r.Header.Get("Access-Control-Request-Private-Network") == "true" {
 			w.Header().Set("Access-Control-Allow-Private-Network", "true")
@@ -358,6 +358,9 @@ func (s *Server) applyCORS(w http.ResponseWriter, r *http.Request) bool {
 
 func (s *Server) checkToken(r *http.Request) bool {
 	expected := s.currentToken()
+	if tok := r.Header.Get("X-PhotoDew-Token"); tok != "" {
+		return constantTimeTokenEqual(tok, expected)
+	}
 	if tok := r.Header.Get("X-Photoia-Token"); tok != "" {
 		return constantTimeTokenEqual(tok, expected)
 	}
@@ -414,12 +417,12 @@ func (s *Server) Handler() http.Handler {
 				Path string `json:"path"`
 			}
 			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+				writeHTTPError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid request body")
 				return
 			}
 			count, err := s.Fonts.AddDir(body.Path)
 			if err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+				writeHTTPError(w, http.StatusBadRequest, "FONT_DIR_ERROR", err.Error())
 				return
 			}
 			writeJSON(w, http.StatusOK, map[string]any{
@@ -433,7 +436,7 @@ func (s *Server) Handler() http.Handler {
 				Path string `json:"path"`
 			}
 			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+				writeHTTPError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid request body")
 				return
 			}
 			count := s.Fonts.RemoveDir(body.Path)
@@ -444,7 +447,7 @@ func (s *Server) Handler() http.Handler {
 				"fonts":      s.Fonts.List(),
 			})
 		default:
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 		}
 	})
 
@@ -453,19 +456,19 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
 		s.mu.RLock()
 		pickDir := s.PickDir
 		s.mu.RUnlock()
 		if pickDir == nil {
-			writeJSON(w, http.StatusNotImplemented, map[string]any{"error": "native folder picker unavailable"})
+			writeHTTPError(w, http.StatusNotImplemented, "PICKER_UNAVAILABLE", "native folder picker unavailable")
 			return
 		}
 		dir, err := pickDir()
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			writeHTTPError(w, http.StatusInternalServerError, "PICKER_ERROR", err.Error())
 			return
 		}
 		if strings.TrimSpace(dir) == "" {
@@ -477,7 +480,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		count, err := s.Fonts.AddDir(dir)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			writeHTTPError(w, http.StatusBadRequest, "FONT_DIR_ERROR", err.Error())
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -507,7 +510,7 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
 		s.mu.RLock()
@@ -524,19 +527,19 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
 		var body struct {
 			URL string `json:"url"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&body); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+			writeHTTPError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid request body")
 			return
 		}
 		parsed, err := url.Parse(strings.TrimSpace(body.URL))
 		if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "only https URLs are allowed"})
+			writeHTTPError(w, http.StatusBadRequest, "INVALID_URL", "only https URLs are allowed")
 			return
 		}
 		s.mu.RLock()
@@ -553,28 +556,28 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 520<<20)
 		if err := r.ParseMultipartForm(32 << 20); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid multipart upload"})
+			writeHTTPError(w, http.StatusBadRequest, "INVALID_UPLOAD", "invalid multipart upload")
 			return
 		}
 		file, header, err := r.FormFile("file")
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "missing font file"})
+			writeHTTPError(w, http.StatusBadRequest, "INVALID_UPLOAD", "missing font file")
 			return
 		}
 		defer file.Close()
 		data, err := io.ReadAll(io.LimitReader(file, 513<<20))
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "failed to read uploaded file"})
+			writeHTTPError(w, http.StatusBadRequest, "READ_ERROR", "failed to read uploaded file")
 			return
 		}
 		res, err := s.Catalog.ImportFontBytes(header.Filename, data)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			writeHTTPError(w, http.StatusBadRequest, "FONT_IMPORT_ERROR", err.Error())
 			return
 		}
 		fontCount := s.Fonts.Refresh()
@@ -590,7 +593,7 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
 		items := catalog.RecentDownloadedFonts("", 15*time.Minute)
@@ -602,41 +605,41 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
 		var body struct {
 			Path string `json:"path"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14)).Decode(&body); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+			writeHTTPError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid request body")
 			return
 		}
 		home, err := os.UserHomeDir()
 		if err != nil || home == "" {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "cannot resolve home directory"})
+			writeHTTPError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "cannot resolve home directory")
 			return
 		}
 		downloadsDir := filepath.Clean(filepath.Join(home, "Downloads"))
 		target := filepath.Clean(strings.TrimSpace(body.Path))
 		realDownloads, err := filepath.EvalSymlinks(downloadsDir)
 		if err != nil {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Downloads directory unavailable"})
+			writeHTTPError(w, http.StatusForbidden, "FORBIDDEN_PATH", "Downloads directory unavailable")
 			return
 		}
 		realTarget, err := filepath.EvalSymlinks(target)
 		if err != nil {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": "path must be inside Downloads directory"})
+			writeHTTPError(w, http.StatusForbidden, "FORBIDDEN_PATH", "path must be inside Downloads directory")
 			return
 		}
 		rel, relErr := filepath.Rel(realDownloads, realTarget)
 		if relErr != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": "path must be inside Downloads directory"})
+			writeHTTPError(w, http.StatusForbidden, "FORBIDDEN_PATH", "path must be inside Downloads directory")
 			return
 		}
 		res, err := s.Catalog.ImportLocalFile(realTarget)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			writeHTTPError(w, http.StatusBadRequest, "FONT_IMPORT_ERROR", err.Error())
 			return
 		}
 		fontCount := s.Fonts.Refresh()
@@ -656,14 +659,14 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
 		var body struct {
 			Locale string `json:"locale"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&body); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+			writeHTTPError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid request body")
 			return
 		}
 		norm := i18n.Normalize(body.Locale)
@@ -682,14 +685,14 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
 		force := r.URL.Query().Get("force") == "1"
 		st, err := s.Updater.Check(force)
 		if err != nil {
 			writeJSON(w, http.StatusBadGateway, map[string]any{
-				"error":          err.Error(),
+				"error":          rpcError{Code: "UPDATE_CHECK_FAILED", Message: err.Error()},
 				"currentVersion": st.CurrentVersion,
 				"state":          st.State,
 			})
@@ -703,11 +706,11 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
 		if err := s.Updater.Apply(); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			writeHTTPError(w, http.StatusBadRequest, "UPDATE_ERROR", err.Error())
 			return
 		}
 		writeJSON(w, http.StatusOK, s.Updater.Status())
@@ -718,13 +721,13 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
 		force := r.URL.Query().Get("refresh") == "1"
 		cat, err := s.Catalog.FetchCatalog(force)
 		if err != nil {
-			writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
+			writeHTTPError(w, http.StatusBadGateway, "CATALOG_FETCH_FAILED", err.Error())
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -741,19 +744,19 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
 		var body struct {
 			ID string `json:"id"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&body); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+			writeHTTPError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid request body")
 			return
 		}
 		rec, err := s.Catalog.Install(body.ID)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			writeHTTPError(w, http.StatusBadRequest, "CATALOG_ERROR", err.Error())
 			return
 		}
 		fontCount := s.Fonts.Refresh()
@@ -770,18 +773,18 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
 		var body struct {
 			ID string `json:"id"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&body); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+			writeHTTPError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid request body")
 			return
 		}
 		if err := s.Catalog.Uninstall(body.ID); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			writeHTTPError(w, http.StatusBadRequest, "CATALOG_ERROR", err.Error())
 			return
 		}
 		fontCount := s.Fonts.Refresh()
@@ -831,12 +834,12 @@ func (s *Server) Handler() http.Handler {
 				Path string `json:"path"`
 			}
 			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+				writeHTTPError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid request body")
 				return
 			}
 			count, err := s.Assets.AddDir(body.Path)
 			if err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+				writeHTTPError(w, http.StatusBadRequest, "ASSET_DIR_ERROR", err.Error())
 				return
 			}
 			writeJSON(w, http.StatusOK, map[string]any{
@@ -849,7 +852,7 @@ func (s *Server) Handler() http.Handler {
 				Path string `json:"path"`
 			}
 			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+				writeHTTPError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid request body")
 				return
 			}
 			count := s.Assets.RemoveDir(body.Path)
@@ -859,7 +862,7 @@ func (s *Server) Handler() http.Handler {
 				"assets":     s.Assets.List("all"),
 			})
 		default:
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 		}
 	})
 
@@ -868,19 +871,19 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
 		s.mu.RLock()
 		pickDir := s.PickDir
 		s.mu.RUnlock()
 		if pickDir == nil {
-			writeJSON(w, http.StatusNotImplemented, map[string]any{"error": "native folder picker unavailable"})
+			writeHTTPError(w, http.StatusNotImplemented, "PICKER_UNAVAILABLE", "native folder picker unavailable")
 			return
 		}
 		dir, err := pickDir()
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			writeHTTPError(w, http.StatusInternalServerError, "PICKER_ERROR", err.Error())
 			return
 		}
 		if strings.TrimSpace(dir) == "" {
@@ -889,7 +892,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		count, err := s.Assets.AddDir(dir)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			writeHTTPError(w, http.StatusBadRequest, "ASSET_DIR_ERROR", err.Error())
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -913,12 +916,12 @@ func (s *Server) Handler() http.Handler {
 				Path string `json:"path"`
 			}
 			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+				writeHTTPError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid request body")
 				return
 			}
 			root, err := s.Workspace.AddRoot(body.Path)
 			if err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+				writeHTTPError(w, http.StatusBadRequest, "WORKSPACE_ERROR", err.Error())
 				return
 			}
 			writeJSON(w, http.StatusOK, map[string]any{
@@ -931,7 +934,7 @@ func (s *Server) Handler() http.Handler {
 				Path   string `json:"path"`
 			}
 			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+				writeHTTPError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid request body")
 				return
 			}
 			target := body.RootID
@@ -941,7 +944,7 @@ func (s *Server) Handler() http.Handler {
 			s.Workspace.RemoveRoot(target)
 			writeJSON(w, http.StatusOK, map[string]any{"roots": s.Workspace.Roots()})
 		default:
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 		}
 	})
 
@@ -950,19 +953,19 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
 		s.mu.RLock()
 		pickDir := s.PickDir
 		s.mu.RUnlock()
 		if pickDir == nil {
-			writeJSON(w, http.StatusNotImplemented, map[string]any{"error": "native folder picker unavailable"})
+			writeHTTPError(w, http.StatusNotImplemented, "PICKER_UNAVAILABLE", "native folder picker unavailable")
 			return
 		}
 		dir, err := pickDir()
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			writeHTTPError(w, http.StatusInternalServerError, "PICKER_ERROR", err.Error())
 			return
 		}
 		if strings.TrimSpace(dir) == "" {
@@ -971,7 +974,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		root, err := s.Workspace.AddRoot(dir)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			writeHTTPError(w, http.StatusBadRequest, "WORKSPACE_ERROR", err.Error())
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -986,19 +989,18 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
 		rootID := r.URL.Query().Get("rootId")
 		files, err := s.Workspace.ListFiles(rootID)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			writeHTTPError(w, http.StatusBadRequest, "WORKSPACE_ERROR", err.Error())
 			return
 		}
+		counts := s.Workspace.VersionCounts(rootID)
 		for i := range files {
-			if vers, vErr := s.Workspace.ListVersions(rootID, files[i].RelPath); vErr == nil {
-				files[i].VersionCount = len(vers)
-			}
+			files[i].VersionCount = counts[files[i].RelPath]
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"files": files})
 	})
@@ -1008,14 +1010,14 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
 		rootID := r.URL.Query().Get("rootId")
 		relPath := r.URL.Query().Get("relPath")
 		versions, err := s.Workspace.ListVersions(rootID, relPath)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			writeHTTPError(w, http.StatusBadRequest, "WORKSPACE_ERROR", err.Error())
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"versions": versions})
@@ -1026,7 +1028,7 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
 		var body struct {
@@ -1035,12 +1037,12 @@ func (s *Server) Handler() http.Handler {
 			VersionID string `json:"versionId"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14)).Decode(&body); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+			writeHTTPError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid request body")
 			return
 		}
 		entry, ver, err := s.Workspace.RestoreVersion(body.RootID, body.RelPath, body.VersionID)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			writeHTTPError(w, http.StatusBadRequest, "WORKSPACE_ERROR", err.Error())
 			return
 		}
 		s.recordAudit("local-gui", "workspace.restore", http.StatusOK, fmt.Sprintf("%s -> %s", entry.RelPath, body.VersionID))
@@ -1063,12 +1065,12 @@ func (s *Server) Handler() http.Handler {
 				ModelID string `json:"modelId"`
 			}
 			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14)).Decode(&body); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+				writeHTTPError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid request body")
 				return
 			}
 			removed, err := s.Models.Remove(body.ModelID)
 			if err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+				writeHTTPError(w, http.StatusBadRequest, "MODEL_ERROR", err.Error())
 				return
 			}
 			s.recordAudit("local-gui", "models.remove", http.StatusOK, body.ModelID)
@@ -1078,7 +1080,7 @@ func (s *Server) Handler() http.Handler {
 				"storageBytes": s.Models.StorageBytes(),
 			})
 		default:
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 		}
 	})
 
@@ -1087,19 +1089,19 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
 		var body struct {
 			ModelID string `json:"modelId"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14)).Decode(&body); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+			writeHTTPError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid request body")
 			return
 		}
 		job, err := s.Models.StartDownload(body.ModelID, true)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			writeHTTPError(w, http.StatusBadRequest, "MODEL_ERROR", err.Error())
 			return
 		}
 		s.recordAudit("local-gui", "models.download", http.StatusOK, body.ModelID)
@@ -1115,14 +1117,14 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
 		var body struct {
 			JobID string `json:"jobId"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14)).Decode(&body); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+			writeHTTPError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid request body")
 			return
 		}
 		job, cancelled := s.Models.CancelJob(body.JobID)
@@ -1142,7 +1144,7 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
 		origin := r.Header.Get("Origin")
@@ -1160,13 +1162,12 @@ func (s *Server) Handler() http.Handler {
 			req.Method == "agent.fonts.refresh" ||
 			req.Method == "agent.icc.list" ||
 			req.Method == "agent.icc.refresh" ||
-			req.Method == "agent.assets.list" ||
-			req.Method == "agent.assets.refresh" ||
 			req.Method == "agent.models.list"
 		paired := s.checkToken(r)
 		if !readOnlyRpc && !paired {
 			s.recordAudit(origin, req.Method, http.StatusUnauthorized, "invalid pairing token")
 			writeJSON(w, http.StatusUnauthorized, rpcReply{
+				ID:    req.ID,
 				Error: &rpcError{Code: "AGENT_UNAUTHORIZED", Message: "Invalid or missing pairing token"},
 			})
 			return
@@ -1188,14 +1189,14 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
 		origin := r.Header.Get("Origin")
 		ref := strings.TrimPrefix(r.URL.Path, "/fonts/")
 		data, entry, ok := s.Fonts.ReadFontFile(ref)
 		if !ok {
-			http.NotFound(w, r)
+			writeHTTPError(w, http.StatusNotFound, "FONT_NOT_FOUND", "font not found")
 			return
 		}
 		if origin != "" {
@@ -1216,14 +1217,14 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
 		origin := r.Header.Get("Origin")
 		ref := strings.TrimPrefix(r.URL.Path, "/icc/")
 		data, entry, ok := s.ICC.ReadProfile(ref)
 		if !ok {
-			http.NotFound(w, r)
+			writeHTTPError(w, http.StatusNotFound, "PROFILE_NOT_FOUND", "ICC profile not found")
 			return
 		}
 		if origin != "" {
@@ -1244,19 +1245,19 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
 		origin := r.Header.Get("Origin")
 		if !s.checkToken(r) {
 			s.recordAudit(origin, "agent.assets.file", http.StatusUnauthorized, "invalid pairing token")
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			writeHTTPError(w, http.StatusUnauthorized, "AGENT_UNAUTHORIZED", "Invalid or missing pairing token")
 			return
 		}
 		ref := strings.TrimPrefix(r.URL.Path, "/assets/")
 		data, entry, ok := s.Assets.ReadAsset(ref)
 		if !ok {
-			http.NotFound(w, r)
+			writeHTTPError(w, http.StatusNotFound, "ASSET_NOT_FOUND", "asset not found")
 			return
 		}
 		if origin != "" {
@@ -1277,14 +1278,14 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
 		origin := r.Header.Get("Origin")
 		modelID := strings.TrimPrefix(r.URL.Path, "/models/")
 		data, info, ok := s.Models.ReadModelFile(modelID)
 		if !ok {
-			http.NotFound(w, r)
+			writeHTTPError(w, http.StatusNotFound, "MODEL_NOT_FOUND", "model not found")
 			return
 		}
 		if origin != "" {
@@ -1307,33 +1308,27 @@ func (s *Server) Handler() http.Handler {
 		origin := r.Header.Get("Origin")
 		if !s.checkToken(r) {
 			s.recordAudit(origin, "artifacts.upload", http.StatusUnauthorized, "invalid pairing token")
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			writeHTTPError(w, http.StatusUnauthorized, "AGENT_UNAUTHORIZED", "Invalid or missing pairing token")
 			return
 		}
 		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
 		width, errW := strconv.Atoi(strings.TrimSpace(r.Header.Get("X-Photoia-Width")))
 		height, errH := strconv.Atoi(strings.TrimSpace(r.Header.Get("X-Photoia-Height")))
 		if errW != nil || errH != nil || width <= 0 || height <= 0 {
-			writeJSON(w, http.StatusBadRequest, map[string]any{
-				"error": map[string]string{"code": "INVALID_DIMENSIONS", "message": "missing or invalid X-Photoia-Width/Height"},
-			})
+			writeHTTPError(w, http.StatusBadRequest, "INVALID_DIMENSIONS", "missing or invalid X-Photoia-Width/Height")
 			return
 		}
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, models.MaxArtifactBytes+1))
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{
-				"error": map[string]string{"code": "READ_ERROR", "message": err.Error()},
-			})
+			writeHTTPError(w, http.StatusBadRequest, "READ_ERROR", err.Error())
 			return
 		}
 		meta, err := s.Models.Artifacts.PutRGBA(body, width, height)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{
-				"error": map[string]string{"code": "INVALID_ARTIFACT", "message": err.Error()},
-			})
+			writeHTTPError(w, http.StatusBadRequest, "INVALID_ARTIFACT", err.Error())
 			return
 		}
 		s.recordAudit(origin, "artifacts.upload", http.StatusOK, fmt.Sprintf("%dx%d (%d B)", width, height, meta.Bytes))
@@ -1352,17 +1347,17 @@ func (s *Server) Handler() http.Handler {
 		origin := r.Header.Get("Origin")
 		if !s.checkToken(r) {
 			s.recordAudit(origin, "artifacts.get", http.StatusUnauthorized, "invalid pairing token")
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			writeHTTPError(w, http.StatusUnauthorized, "AGENT_UNAUTHORIZED", "Invalid or missing pairing token")
 			return
 		}
 		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
 		id := strings.TrimPrefix(r.URL.Path, "/artifacts/")
 		art, ok := s.Models.Artifacts.Get(id)
 		if !ok {
-			http.NotFound(w, r)
+			writeHTTPError(w, http.StatusNotFound, "ARTIFACT_NOT_FOUND", "artifact not found")
 			return
 		}
 		s.recordAudit(origin, "artifacts.get", http.StatusOK, fmt.Sprintf("%s (%d B)", id, art.Bytes))
@@ -1384,7 +1379,7 @@ func (s *Server) Handler() http.Handler {
 		origin := r.Header.Get("Origin")
 		if !s.checkToken(r) {
 			s.recordAudit(origin, "workspace."+r.Method, http.StatusUnauthorized, "invalid pairing token")
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			writeHTTPError(w, http.StatusUnauthorized, "AGENT_UNAUTHORIZED", "Invalid or missing pairing token")
 			return
 		}
 		rootID := r.URL.Query().Get("rootId")
@@ -1394,7 +1389,7 @@ func (s *Server) Handler() http.Handler {
 			data, entry, err := s.Workspace.ReadFile(rootID, relPath)
 			if err != nil {
 				s.recordAudit(origin, "workspace.read", http.StatusBadRequest, err.Error())
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+				writeHTTPError(w, http.StatusBadRequest, "WORKSPACE_ERROR", err.Error())
 				return
 			}
 			s.recordAudit(origin, "workspace.read", http.StatusOK, entry.RelPath)
@@ -1404,7 +1399,7 @@ func (s *Server) Handler() http.Handler {
 		case http.MethodPut:
 			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, workspace.MaxWriteBytes+1))
 			if err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "failed to read file payload"})
+				writeHTTPError(w, http.StatusBadRequest, "READ_ERROR", "failed to read file payload")
 				return
 			}
 			kind := r.URL.Query().Get("kind")
@@ -1412,13 +1407,13 @@ func (s *Server) Handler() http.Handler {
 			entry, ver, err := s.Workspace.WriteFileVersioned(rootID, relPath, body, kind, label)
 			if err != nil {
 				s.recordAudit(origin, "workspace.write", http.StatusBadRequest, err.Error())
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+				writeHTTPError(w, http.StatusBadRequest, "WORKSPACE_ERROR", err.Error())
 				return
 			}
 			s.recordAudit(origin, "workspace.write", http.StatusOK, fmt.Sprintf("%s (%d B)", entry.RelPath, entry.SizeBytes))
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "file": entry, "version": ver})
 		default:
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 		}
 	})
 
@@ -1427,8 +1422,12 @@ func (s *Server) Handler() http.Handler {
 		if !s.applyCORS(w, r) {
 			return
 		}
+		if r.Method != http.MethodGet {
+			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+			return
+		}
 		if !s.checkToken(r) {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			writeHTTPError(w, http.StatusUnauthorized, "AGENT_UNAUTHORIZED", "Invalid or missing pairing token")
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -1587,6 +1586,10 @@ func (s *Server) dispatchRPC(origin string, paired bool, req rpcRequest) rpcRepl
 		files, err := s.Workspace.ListFiles(p.RootID)
 		if err != nil {
 			return rpcReply{ID: req.ID, Error: &rpcError{Code: "WORKSPACE_ERROR", Message: err.Error()}}
+		}
+		counts := s.Workspace.VersionCounts(p.RootID)
+		for i := range files {
+			files[i].VersionCount = counts[files[i].RelPath]
 		}
 		s.recordAudit(origin, req.Method, http.StatusOK, fmt.Sprintf("%s: %d files", p.RootID, len(files)))
 		return rpcReply{
@@ -1770,4 +1773,13 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeHTTPError(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, map[string]any{
+		"error": rpcError{
+			Code:    code,
+			Message: message,
+		},
+	})
 }
