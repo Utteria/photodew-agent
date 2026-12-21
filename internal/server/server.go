@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -60,10 +61,15 @@ type Server struct {
 	OnLocaleChange func(locale string)
 	Locale         string
 
-	mu         sync.RWMutex
-	auditLog   []AuditEntry
-	sseMu      sync.Mutex
-	sseClients map[chan []byte]struct{}
+	mu           sync.RWMutex
+	auditLog     []AuditEntry
+	sseMu        sync.Mutex
+	sseClients   map[chan []byte]struct{}
+	streamMu     sync.Mutex
+	fontPaths    map[string]string
+	iccPaths     map[string]string
+	assetPaths   map[string]string
+	fontSHACache map[string]cachedFileSHA
 }
 
 type rpcRequest struct {
@@ -1197,21 +1203,20 @@ func (s *Server) Handler() http.Handler {
 		}
 		origin := r.Header.Get("Origin")
 		ref := strings.TrimPrefix(r.URL.Path, "/fonts/")
-		data, entry, ok := s.Fonts.ReadFontFile(ref)
+		f, finfo, entry, shaHex, ok := s.openFontStream(ref)
 		if !ok {
 			writeHTTPError(w, http.StatusNotFound, "FONT_NOT_FOUND", "font not found")
 			return
 		}
+		defer f.Close()
 		if origin != "" {
 			s.recordAudit(origin, "agent.fonts.file", http.StatusOK, entry.Family)
 		}
 		setBinarySecurityHeaders(w)
 		w.Header().Set("Content-Type", fonts.MimeForFormat(entry.Format))
+		w.Header().Set("X-Font-SHA256", shaHex)
 		w.Header().Set("Cache-Control", "private, max-age=3600")
-		w.WriteHeader(http.StatusOK)
-		if r.Method == http.MethodGet {
-			_, _ = w.Write(data)
-		}
+		http.ServeContent(w, r, entry.Family+"."+entry.Format, finfo.ModTime(), f)
 	})
 
 	// Stream raw ICC color profile binary by profileRef (strict Origin allowlist).
@@ -1225,21 +1230,19 @@ func (s *Server) Handler() http.Handler {
 		}
 		origin := r.Header.Get("Origin")
 		ref := strings.TrimPrefix(r.URL.Path, "/icc/")
-		data, entry, ok := s.ICC.ReadProfile(ref)
+		f, finfo, entry, ok := s.openICCStream(ref)
 		if !ok {
 			writeHTTPError(w, http.StatusNotFound, "PROFILE_NOT_FOUND", "ICC profile not found")
 			return
 		}
+		defer f.Close()
 		if origin != "" {
 			s.recordAudit(origin, "agent.icc.file", http.StatusOK, entry.Name)
 		}
 		setBinarySecurityHeaders(w)
 		w.Header().Set("Content-Type", "application/vnd.iccprofile")
 		w.Header().Set("Cache-Control", "private, max-age=3600")
-		w.WriteHeader(http.StatusOK)
-		if r.Method == http.MethodGet {
-			_, _ = w.Write(data)
-		}
+		http.ServeContent(w, r, entry.Name+".icc", finfo.ModTime(), f)
 	})
 
 	// Stream raw local creative asset by assetRef (strict Origin allowlist + pairing token).
@@ -1258,21 +1261,19 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		ref := strings.TrimPrefix(r.URL.Path, "/assets/")
-		data, entry, ok := s.Assets.ReadAsset(ref)
+		f, finfo, entry, ok := s.openAssetStream(ref)
 		if !ok {
 			writeHTTPError(w, http.StatusNotFound, "ASSET_NOT_FOUND", "asset not found")
 			return
 		}
+		defer f.Close()
 		if origin != "" {
 			s.recordAudit(origin, "agent.assets.file", http.StatusOK, entry.Name)
 		}
 		setBinarySecurityHeaders(w)
 		w.Header().Set("Content-Type", assets.MimeForExt("."+entry.Ext))
 		w.Header().Set("Cache-Control", "private, max-age=600")
-		w.WriteHeader(http.StatusOK)
-		if r.Method == http.MethodGet {
-			_, _ = w.Write(data)
-		}
+		http.ServeContent(w, r, entry.Name, finfo.ModTime(), f)
 	})
 
 	// Stream installed ONNX model binary by modelId (strict Origin allowlist).
@@ -1286,21 +1287,19 @@ func (s *Server) Handler() http.Handler {
 		}
 		origin := r.Header.Get("Origin")
 		modelID := strings.TrimPrefix(r.URL.Path, "/models/")
-		data, info, ok := s.Models.ReadModelFile(modelID)
+		f, finfo, info, ok := s.Models.OpenModelFile(modelID)
 		if !ok {
 			writeHTTPError(w, http.StatusNotFound, "MODEL_NOT_FOUND", "model not found")
 			return
 		}
+		defer f.Close()
 		if origin != "" {
 			s.recordAudit(origin, "agent.models.file", http.StatusOK, info.ID)
 		}
 		setBinarySecurityHeaders(w)
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Cache-Control", "private, max-age=86400")
-		w.WriteHeader(http.StatusOK)
-		if r.Method == http.MethodGet {
-			_, _ = w.Write(data)
-		}
+		http.ServeContent(w, r, info.File, finfo.ModTime(), f)
 	})
 
 	// Upload raw RGBA image artifact for local ONNX inference (strict Origin + pairing token).
@@ -1324,9 +1323,25 @@ func (s *Server) Handler() http.Handler {
 			writeHTTPError(w, http.StatusBadRequest, "INVALID_DIMENSIONS", "missing or invalid X-Photoia-Width/Height")
 			return
 		}
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, models.MaxArtifactBytes+1))
+		if width > 16384 || height > 16384 || int64(width)*int64(height)*4 > models.MaxArtifactBytes {
+			writeHTTPError(w, http.StatusBadRequest, "INVALID_ARTIFACT", "artifact exceeds size limit")
+			return
+		}
+		expected := width * height * 4
+		limited := http.MaxBytesReader(w, r.Body, int64(expected)+1)
+		body := make([]byte, expected)
+		n, err := io.ReadFull(limited, body)
 		if err != nil {
+			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+				writeHTTPError(w, http.StatusBadRequest, "INVALID_ARTIFACT", fmt.Sprintf("RGBA byte length mismatch: got %d, expected %d", n, expected))
+				return
+			}
 			writeHTTPError(w, http.StatusBadRequest, "READ_ERROR", err.Error())
+			return
+		}
+		var extra [1]byte
+		if en, _ := limited.Read(extra[:]); en > 0 {
+			writeHTTPError(w, http.StatusBadRequest, "INVALID_ARTIFACT", fmt.Sprintf("RGBA byte length mismatch: got >%d, expected %d", expected, expected))
 			return
 		}
 		meta, err := s.Models.Artifacts.PutRGBA(body, width, height)
@@ -1388,26 +1403,23 @@ func (s *Server) Handler() http.Handler {
 		rootID := r.URL.Query().Get("rootId")
 		relPath := r.URL.Query().Get("relPath")
 		switch r.Method {
-		case http.MethodGet:
-			data, entry, err := s.Workspace.ReadFile(rootID, relPath)
+		case http.MethodGet, http.MethodHead:
+			f, finfo, entry, err := s.Workspace.OpenFile(rootID, relPath)
 			if err != nil {
 				s.recordAudit(origin, "workspace.read", http.StatusBadRequest, err.Error())
 				writeHTTPError(w, http.StatusBadRequest, "WORKSPACE_ERROR", err.Error())
 				return
 			}
+			defer f.Close()
 			s.recordAudit(origin, "workspace.read", http.StatusOK, entry.RelPath)
+			setBinarySecurityHeaders(w)
 			w.Header().Set("Content-Type", "application/octet-stream")
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write(data)
+			http.ServeContent(w, r, entry.Name, finfo.ModTime(), f)
 		case http.MethodPut:
-			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, workspace.MaxWriteBytes+1))
-			if err != nil {
-				writeHTTPError(w, http.StatusBadRequest, "READ_ERROR", "failed to read file payload")
-				return
-			}
 			kind := r.URL.Query().Get("kind")
 			label := r.URL.Query().Get("label")
-			entry, ver, err := s.Workspace.WriteFileVersioned(rootID, relPath, body, kind, label)
+			limited := http.MaxBytesReader(w, r.Body, workspace.MaxWriteBytes+1)
+			entry, ver, err := s.Workspace.WriteFileVersionedStream(rootID, relPath, limited, kind, label)
 			if err != nil {
 				s.recordAudit(origin, "workspace.write", http.StatusBadRequest, err.Error())
 				writeHTTPError(w, http.StatusBadRequest, "WORKSPACE_ERROR", err.Error())

@@ -2,11 +2,13 @@
 package workspace
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,7 +19,11 @@ import (
 	"time"
 )
 
-const MaxWriteBytes = 512 << 20 // 512 MB max per saved document
+const (
+	MaxWriteBytes             = 512 << 20 // 512 MiB max per saved document
+	DefaultMaxVersionsPerFile = 30        // Default max retained versions per file
+	DefaultMaxHistoryBytes    = 2 << 30   // 2 GiB default max history object storage per workspace
+)
 
 var sha256HexRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
@@ -54,8 +60,8 @@ type FileEntry struct {
 }
 
 // VersionRecord represents one immutable snapshot of a saved workspace file.
-// Versions are content-addressed by SHA-256 and retained without a hard cap
-// to support unlimited rollback.
+// Versions are content-addressed by SHA-256 and pruned according to per-file
+// and per-workspace history quotas.
 type VersionRecord struct {
 	VersionID string `json:"versionId"`
 	RelPath   string `json:"relPath"`
@@ -71,11 +77,17 @@ type historyIndex struct {
 }
 
 type Manager struct {
-	mu                sync.RWMutex
-	historyMu         sync.Mutex
-	historyIndexReads atomic.Int64
-	configPath        string
-	roots             []Root
+	mu                 sync.RWMutex
+	historyMu          sync.Mutex
+	historyIndexReads  atomic.Int64
+	versionSeq         atomic.Uint64
+	configPath         string
+	roots              []Root
+	maxVersionsPerFile int
+	maxHistoryBytes    int64
+	// beforeTargetRename is an internal test hook invoked after the history snapshot
+	// and index have been synced to disk, immediately before os.Rename over the target.
+	beforeTargetRename func(targetPath, objPath string) error
 }
 
 type persistedWorkspaces struct {
@@ -95,7 +107,9 @@ func NewManager(configPath string) *Manager {
 		configPath = defaultConfigPath()
 	}
 	m := &Manager{
-		configPath: configPath,
+		configPath:         configPath,
+		maxVersionsPerFile: DefaultMaxVersionsPerFile,
+		maxHistoryBytes:    DefaultMaxHistoryBytes,
 	}
 	for _, d := range loadPersisted(configPath) {
 		if info, err := os.Stat(d); err == nil && info.IsDir() {
@@ -103,6 +117,34 @@ func NewManager(configPath string) *Manager {
 		}
 	}
 	return m
+}
+
+// SetHistoryLimits configures per-file version count and per-workspace total
+// history object byte caps (primarily for deterministic unit testing).
+// Non-positive values fall back to production defaults.
+func (m *Manager) SetHistoryLimits(maxVersionsPerFile int, maxHistoryBytes int64) {
+	if maxVersionsPerFile <= 0 {
+		maxVersionsPerFile = DefaultMaxVersionsPerFile
+	}
+	if maxHistoryBytes <= 0 {
+		maxHistoryBytes = DefaultMaxHistoryBytes
+	}
+	m.historyMu.Lock()
+	m.maxVersionsPerFile = maxVersionsPerFile
+	m.maxHistoryBytes = maxHistoryBytes
+	m.historyMu.Unlock()
+}
+
+func (m *Manager) historyLimitsLocked() (int, int64) {
+	maxVer := m.maxVersionsPerFile
+	if maxVer <= 0 {
+		maxVer = DefaultMaxVersionsPerFile
+	}
+	maxBytes := m.maxHistoryBytes
+	if maxBytes <= 0 {
+		maxBytes = DefaultMaxHistoryBytes
+	}
+	return maxVer, maxBytes
 }
 
 func makeRoot(cleanPath string) Root {
@@ -346,39 +388,93 @@ func (m *Manager) ListFiles(rootID string) ([]FileEntry, error) {
 	return out, nil
 }
 
-func (m *Manager) ReadFile(rootID, relPath string) ([]byte, FileEntry, error) {
+func openRegularNoSymlink(path string, maxBytes int64) (*os.File, os.FileInfo, error) {
+	linfo, err := os.Lstat(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	if linfo.Mode()&os.ModeSymlink != 0 {
+		return nil, nil, errors.New("symlinks are not allowed")
+	}
+	if linfo.IsDir() {
+		return nil, nil, errors.New("path is a directory")
+	}
+	if !linfo.Mode().IsRegular() {
+		return nil, nil, errors.New("path is not a regular file")
+	}
+	if maxBytes > 0 && linfo.Size() > maxBytes {
+		return nil, nil, errors.New("file exceeds 512 MB limit")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	finfo, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, nil, err
+	}
+	if finfo.IsDir() || !finfo.Mode().IsRegular() || !os.SameFile(linfo, finfo) {
+		_ = f.Close()
+		return nil, nil, errors.New("file changed or is not a regular file")
+	}
+	if maxBytes > 0 && finfo.Size() > maxBytes {
+		_ = f.Close()
+		return nil, nil, errors.New("file exceeds 512 MB limit")
+	}
+	return f, finfo, nil
+}
+
+// OpenFile opens an authorized workspace file for streaming reads after verifying
+// via Lstat and open fd Stat that it is a regular non-symlink file within MaxWriteBytes,
+// and populates FileEntry.VersionCount with a single index.json read.
+func (m *Manager) OpenFile(rootID, relPath string) (*os.File, os.FileInfo, FileEntry, error) {
 	m.historyMu.Lock()
 	defer m.historyMu.Unlock()
 
 	fullPath, cleanRel, err := m.resolveSafePath(rootID, relPath)
 	if err != nil {
-		return nil, FileEntry{}, err
+		return nil, nil, FileEntry{}, err
+	}
+	root, ok := m.findRoot(rootID)
+	if !ok {
+		return nil, nil, FileEntry{}, errors.New("workspace root not authorized")
 	}
 	ext := strings.ToLower(filepath.Ext(fullPath))
 	if !allowedWriteExts[ext] {
-		return nil, FileEntry{}, errors.New("file extension not allowed in workspace")
+		return nil, nil, FileEntry{}, errors.New("file extension not allowed in workspace")
 	}
-	info, err := os.Stat(fullPath)
+	f, finfo, err := openRegularNoSymlink(fullPath, MaxWriteBytes)
+	if err != nil {
+		return nil, nil, FileEntry{}, err
+	}
+	idx := m.loadHistoryLocked(root.Path)
+	entry := FileEntry{
+		RootID:       rootID,
+		RelPath:      cleanRel,
+		Name:         filepath.Base(fullPath),
+		SizeBytes:    finfo.Size(),
+		ModifiedAt:   finfo.ModTime().UTC().Format(time.RFC3339),
+		VersionCount: len(idx.Files[cleanRel]),
+	}
+	return f, finfo, entry, nil
+}
+
+func (m *Manager) ReadFile(rootID, relPath string) ([]byte, FileEntry, error) {
+	f, _, entry, err := m.OpenFile(rootID, relPath)
 	if err != nil {
 		return nil, FileEntry{}, err
 	}
-	if info.IsDir() {
-		return nil, FileEntry{}, errors.New("path is a directory")
+	defer f.Close()
+
+	data, err := io.ReadAll(io.LimitReader(f, MaxWriteBytes+1))
+	if err != nil {
+		return nil, FileEntry{}, err
 	}
-	if info.Size() > MaxWriteBytes {
+	if int64(len(data)) > MaxWriteBytes {
 		return nil, FileEntry{}, errors.New("file exceeds 512 MB limit")
 	}
-	data, err := os.ReadFile(fullPath)
-	if err != nil {
-		return nil, FileEntry{}, err
-	}
-	return data, FileEntry{
-		RootID:     rootID,
-		RelPath:    cleanRel,
-		Name:       filepath.Base(fullPath),
-		SizeBytes:  info.Size(),
-		ModifiedAt: info.ModTime().UTC().Format(time.RFC3339),
-	}, nil
+	return data, entry, nil
 }
 
 func (m *Manager) historyDir(rootPath string) string {
@@ -397,6 +493,16 @@ func (m *Manager) loadHistoryLocked(rootPath string) historyIndex {
 		return historyIndex{Files: make(map[string][]VersionRecord)}
 	}
 	return idx
+}
+
+func cloneHistoryIndex(idx historyIndex) historyIndex {
+	cp := historyIndex{Files: make(map[string][]VersionRecord, len(idx.Files))}
+	for k, v := range idx.Files {
+		vc := make([]VersionRecord, len(v))
+		copy(vc, v)
+		cp.Files[k] = vc
+	}
+	return cp
 }
 
 // HistoryIndexReadCount returns the total number of times .photodew-history/index.json
@@ -456,58 +562,248 @@ func (m *Manager) saveHistoryLocked(rootPath string, idx historyIndex) error {
 	return os.Rename(tmpPath, filepath.Join(hDir, "index.json"))
 }
 
-func (m *Manager) recordSnapshotLocked(rootPath, cleanRel string, data []byte, kind, label string) (VersionRecord, error) {
-	if kind == "" {
-		kind = "manual"
+func writeStreamToTempFile(dir, prefix string, r io.Reader, maxBytes int64) (string, string, int64, error) {
+	tmp, err := os.CreateTemp(dir, prefix)
+	if err != nil {
+		return "", "", 0, err
 	}
-	sum := sha256.Sum256(data)
-	shaHex := hex.EncodeToString(sum[:])
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
 
+	hasher := sha256.New()
+	buf := make([]byte, 64*1024)
+	written, err := io.CopyBuffer(io.MultiWriter(tmp, hasher), io.LimitReader(r, maxBytes+1), buf)
+	if err != nil {
+		_ = tmp.Close()
+		return "", "", 0, err
+	}
+	if written > maxBytes {
+		_ = tmp.Close()
+		return "", "", 0, errors.New("file exceeds 512 MB limit")
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return "", "", 0, err
+	}
+	if err := tmp.Close(); err != nil {
+		return "", "", 0, err
+	}
+	cleanup = false
+	return tmpPath, hex.EncodeToString(hasher.Sum(nil)), written, nil
+}
+
+func (m *Manager) ensureHistoryObjectFromFileLocked(rootPath, srcPath, shaHex string) (string, error) {
 	objDir := filepath.Join(m.historyDir(rootPath), "objects")
 	if err := os.MkdirAll(objDir, 0o755); err != nil {
-		return VersionRecord{}, err
+		return "", err
 	}
 	objPath := filepath.Join(objDir, shaHex)
-	if _, err := os.Stat(objPath); os.IsNotExist(err) {
-		tmp, err := os.CreateTemp(objDir, ".obj-*.tmp")
-		if err != nil {
-			return VersionRecord{}, err
-		}
-		tmpPath := tmp.Name()
-		if _, err := tmp.Write(data); err != nil {
-			_ = tmp.Close()
+	if st, err := os.Lstat(objPath); err == nil && st.Mode().IsRegular() {
+		return objPath, nil
+	}
+
+	src, err := os.Open(srcPath)
+	if err != nil {
+		return "", err
+	}
+	defer src.Close()
+
+	tmp, err := os.CreateTemp(objDir, ".obj-*.tmp")
+	if err != nil {
+		return "", err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
 			_ = os.Remove(tmpPath)
-			return VersionRecord{}, err
 		}
+	}()
+
+	buf := make([]byte, 64*1024)
+	if _, err := io.CopyBuffer(tmp, src, buf); err != nil {
 		_ = tmp.Close()
-		if err := os.Rename(tmpPath, objPath); err != nil {
-			_ = os.Remove(tmpPath)
-			return VersionRecord{}, err
-		}
+		return "", err
 	}
-
-	idx := m.loadHistoryLocked(rootPath)
-	existing := idx.Files[cleanRel]
-	// Deduplicate consecutive identical autosaves so rapid saves never bloat history.
-	if len(existing) > 0 && existing[0].SHA256 == shaHex && kind == "autosave" {
-		return existing[0], nil
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return "", err
 	}
+	if err := tmp.Close(); err != nil {
+		return "", err
+	}
+	if err := os.Rename(tmpPath, objPath); err != nil {
+		return "", err
+	}
+	cleanup = false
+	return objPath, nil
+}
 
+func (m *Manager) nextVersionID(shaHex string) string {
+	seq := m.versionSeq.Add(1)
+	return fmt.Sprintf("v_%020d_%06d_%s", time.Now().UTC().UnixNano(), seq, shaHex[:8])
+}
+
+func (m *Manager) capturePreExistingFileLocked(rootPath, fullPath, cleanRel string, idx *historyIndex) error {
+	if len(idx.Files[cleanRel]) > 0 {
+		return nil
+	}
+	f, finfo, err := openRegularNoSymlink(fullPath, MaxWriteBytes)
+	if err != nil {
+		return nil
+	}
+	if finfo.Size() == 0 {
+		_ = f.Close()
+		return nil
+	}
+	hasher := sha256.New()
+	buf := make([]byte, 64*1024)
+	n, copyErr := io.CopyBuffer(hasher, io.LimitReader(f, MaxWriteBytes+1), buf)
+	_ = f.Close()
+	if copyErr != nil || n == 0 || n > MaxWriteBytes {
+		return nil
+	}
+	shaHex := hex.EncodeToString(hasher.Sum(nil))
+	if _, err := m.ensureHistoryObjectFromFileLocked(rootPath, fullPath, shaHex); err != nil {
+		return err
+	}
 	rec := VersionRecord{
-		VersionID: fmt.Sprintf("v_%d_%s", time.Now().UTC().UnixNano(), shaHex[:8]),
+		VersionID: m.nextVersionID(shaHex),
 		RelPath:   cleanRel,
 		SHA256:    shaHex,
-		SizeBytes: int64(len(data)),
-		Kind:      kind,
-		Label:     strings.TrimSpace(label),
+		SizeBytes: n,
+		Kind:      "autosave",
+		Label:     "Before first PhotoDew save",
 		SavedAt:   time.Now().UTC().Format(time.RFC3339),
 	}
-	// Prepend newest first; never truncate -> unlimited rollback history.
-	idx.Files[cleanRel] = append([]VersionRecord{rec}, existing...)
-	if err := m.saveHistoryLocked(rootPath, idx); err != nil {
-		return VersionRecord{}, err
+	idx.Files[cleanRel] = append([]VersionRecord{rec}, idx.Files[cleanRel]...)
+	return nil
+}
+
+func isOlderVersion(a, b VersionRecord) bool {
+	if a.SavedAt != b.SavedAt {
+		return a.SavedAt < b.SavedAt
 	}
-	return rec, nil
+	return a.VersionID < b.VersionID
+}
+
+func (m *Manager) pruneHistoryLocked(rootPath string, idx *historyIndex, protectedRel string) bool {
+	maxVer, maxBytes := m.historyLimitsLocked()
+	pruned := false
+
+	// 1. Enforce max versions per file (newest first).
+	for rel, versions := range idx.Files {
+		if len(versions) > maxVer {
+			idx.Files[rel] = versions[:maxVer]
+			pruned = true
+		}
+		if len(idx.Files[rel]) == 0 {
+			delete(idx.Files, rel)
+			pruned = true
+		}
+	}
+
+	// 2. Compute unique referenced blob sizes and reference counts.
+	objDir := filepath.Join(m.historyDir(rootPath), "objects")
+	refCount := make(map[string]int)
+	blobSize := make(map[string]int64)
+	var totalBytes int64
+
+	for _, versions := range idx.Files {
+		for _, v := range versions {
+			refCount[v.SHA256]++
+			if _, seen := blobSize[v.SHA256]; !seen {
+				sz := v.SizeBytes
+				if st, err := os.Lstat(filepath.Join(objDir, v.SHA256)); err == nil && st.Mode().IsRegular() {
+					sz = st.Size()
+				}
+				if sz < 0 {
+					sz = 0
+				}
+				blobSize[v.SHA256] = sz
+				totalBytes += sz
+			}
+		}
+	}
+
+	// 3. Enforce per-workspace total history object byte budget by evicting the
+	// globally oldest version entries first (never deleting the newly saved version
+	// if it is the sole remaining entry for protectedRel).
+	for totalBytes > maxBytes {
+		var victimRel string
+		var victimRec VersionRecord
+		found := false
+
+		for rel, versions := range idx.Files {
+			if len(versions) == 0 {
+				continue
+			}
+			if rel == protectedRel && len(versions) == 1 {
+				continue
+			}
+			oldest := versions[len(versions)-1]
+			if !found || isOlderVersion(oldest, victimRec) {
+				found = true
+				victimRel = rel
+				victimRec = oldest
+			}
+		}
+		if !found {
+			break
+		}
+
+		versions := idx.Files[victimRel]
+		versions = versions[:len(versions)-1]
+		if len(versions) == 0 {
+			delete(idx.Files, victimRel)
+		} else {
+			idx.Files[victimRel] = versions
+		}
+		pruned = true
+
+		sha := victimRec.SHA256
+		if refCount[sha] > 0 {
+			refCount[sha]--
+			if refCount[sha] == 0 {
+				totalBytes -= blobSize[sha]
+				if totalBytes < 0 {
+					totalBytes = 0
+				}
+			}
+		}
+	}
+	return pruned
+}
+
+func (m *Manager) gcUnreferencedObjectsLocked(rootPath string, idx historyIndex) {
+	referenced := make(map[string]struct{})
+	for _, versions := range idx.Files {
+		for _, v := range versions {
+			referenced[v.SHA256] = struct{}{}
+		}
+	}
+	objDir := filepath.Join(m.historyDir(rootPath), "objects")
+	entries, err := os.ReadDir(objDir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || strings.HasPrefix(name, ".") {
+			continue
+		}
+		if !sha256HexRe.MatchString(name) {
+			continue
+		}
+		if _, keep := referenced[name]; !keep {
+			_ = os.Remove(filepath.Join(objDir, name))
+		}
+	}
 }
 
 // WriteFile atomically writes an image/document file inside an authorized workspace root
@@ -518,17 +814,26 @@ func (m *Manager) WriteFile(rootID, relPath string, data []byte) (FileEntry, err
 }
 
 // WriteFileVersioned performs an atomic write and records an immutable version snapshot
-// (kind: "manual" | "autosave" | "restore") for unlimited rollback.
+// (kind: "manual" | "autosave" | "restore") synced to disk BEFORE replacing the target file.
 func (m *Manager) WriteFileVersioned(rootID, relPath string, data []byte, kind, label string) (FileEntry, VersionRecord, error) {
-	m.historyMu.Lock()
-	defer m.historyMu.Unlock()
-	return m.writeFileVersionedLocked(rootID, relPath, data, kind, label)
-}
-
-func (m *Manager) writeFileVersionedLocked(rootID, relPath string, data []byte, kind, label string) (FileEntry, VersionRecord, error) {
-	if len(data) > MaxWriteBytes {
+	if int64(len(data)) > MaxWriteBytes {
 		return FileEntry{}, VersionRecord{}, errors.New("file exceeds 512 MB limit")
 	}
+	m.historyMu.Lock()
+	defer m.historyMu.Unlock()
+	return m.writeFileVersionedStreamLocked(rootID, relPath, bytes.NewReader(data), kind, label)
+}
+
+// WriteFileVersionedStream streams r into a bounded temp file with inline SHA-256,
+// durably writes and Sync()s the history snapshot object and index BEFORE atomically
+// renaming the staged file over the workspace target, and prunes unreferenced blobs.
+func (m *Manager) WriteFileVersionedStream(rootID, relPath string, r io.Reader, kind, label string) (FileEntry, VersionRecord, error) {
+	m.historyMu.Lock()
+	defer m.historyMu.Unlock()
+	return m.writeFileVersionedStreamLocked(rootID, relPath, r, kind, label)
+}
+
+func (m *Manager) writeFileVersionedStreamLocked(rootID, relPath string, r io.Reader, kind, label string) (FileEntry, VersionRecord, error) {
 	fullPath, cleanRel, err := m.resolveSafePath(rootID, relPath)
 	if err != nil {
 		return FileEntry{}, VersionRecord{}, err
@@ -541,68 +846,104 @@ func (m *Manager) writeFileVersionedLocked(rootID, relPath string, data []byte, 
 	if !allowedWriteExts[ext] {
 		return FileEntry{}, VersionRecord{}, fmt.Errorf("file extension %q is not allowed for direct save", ext)
 	}
+	if st, err := os.Lstat(fullPath); err == nil && st.IsDir() {
+		return FileEntry{}, VersionRecord{}, errors.New("target path is a directory")
+	}
 	parentDir := filepath.Dir(fullPath)
 	if err := os.MkdirAll(parentDir, 0o755); err != nil {
 		return FileEntry{}, VersionRecord{}, err
 	}
 
-	// If a file already existed on disk before version tracking started, capture it first.
-	idx := m.loadHistoryLocked(root.Path)
-	if len(idx.Files[cleanRel]) == 0 {
-		if prevData, prevErr := os.ReadFile(fullPath); prevErr == nil && len(prevData) > 0 {
-			_, _ = m.recordSnapshotLocked(root.Path, cleanRel, prevData, "autosave", "Before first PhotoDew save")
-		}
-	}
-
-	tmp, err := os.CreateTemp(parentDir, ".photodew-save-*.tmp")
+	// 1. Stream payload into a bounded temp file in the target directory with inline SHA-256 + Sync().
+	tmpPath, shaHex, written, err := writeStreamToTempFile(parentDir, ".photodew-save-*.tmp", r, MaxWriteBytes)
 	if err != nil {
 		return FileEntry{}, VersionRecord{}, err
 	}
-	tmpPath := tmp.Name()
-	cleanup := true
+	cleanupTmp := true
 	defer func() {
-		if cleanup {
+		if cleanupTmp {
 			_ = os.Remove(tmpPath)
 		}
 	}()
 
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
+	// 2. Load history index & snapshot any pre-existing untracked target BEFORE overwriting target.
+	idx := m.loadHistoryLocked(root.Path)
+	prevIdx := cloneHistoryIndex(idx)
+	if err := m.capturePreExistingFileLocked(root.Path, fullPath, cleanRel, &idx); err != nil {
 		return FileEntry{}, VersionRecord{}, err
 	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return FileEntry{}, VersionRecord{}, err
-	}
-	if err := tmp.Close(); err != nil {
-		return FileEntry{}, VersionRecord{}, err
-	}
-	if err := os.Rename(tmpPath, fullPath); err != nil {
-		return FileEntry{}, VersionRecord{}, err
-	}
-	cleanup = false
 
-	ver, err := m.recordSnapshotLocked(root.Path, cleanRel, data, kind, label)
+	// 3. Write, Sync(), and commit the new history object blob BEFORE touching the target file.
+	objPath, err := m.ensureHistoryObjectFromFileLocked(root.Path, tmpPath, shaHex)
 	if err != nil {
 		return FileEntry{}, VersionRecord{}, err
 	}
+
+	// 4. Update index.json (with autosave dedup & quota pruning) and Sync() BEFORE target rename.
+	if kind == "" {
+		kind = "manual"
+	}
+	existing := idx.Files[cleanRel]
+	var rec VersionRecord
+	indexModified := false
+	if len(existing) > 0 && existing[0].SHA256 == shaHex && kind == "autosave" {
+		rec = existing[0]
+		if len(prevIdx.Files[cleanRel]) != len(existing) {
+			indexModified = true
+		}
+	} else {
+		rec = VersionRecord{
+			VersionID: m.nextVersionID(shaHex),
+			RelPath:   cleanRel,
+			SHA256:    shaHex,
+			SizeBytes: written,
+			Kind:      kind,
+			Label:     strings.TrimSpace(label),
+			SavedAt:   time.Now().UTC().Format(time.RFC3339),
+		}
+		idx.Files[cleanRel] = append([]VersionRecord{rec}, existing...)
+		indexModified = true
+	}
+	pruned := m.pruneHistoryLocked(root.Path, &idx, cleanRel)
+	if indexModified || pruned {
+		if err := m.saveHistoryLocked(root.Path, idx); err != nil {
+			return FileEntry{}, VersionRecord{}, err
+		}
+	}
+
+	// 5. Optional test hook to verify snapshot + index exist before target rename.
+	if m.beforeTargetRename != nil {
+		if err := m.beforeTargetRename(fullPath, objPath); err != nil {
+			_ = m.saveHistoryLocked(root.Path, prevIdx)
+			return FileEntry{}, VersionRecord{}, err
+		}
+	}
+
+	// 6. Atomically replace the workspace target file.
+	if err := os.Rename(tmpPath, fullPath); err != nil {
+		_ = m.saveHistoryLocked(root.Path, prevIdx)
+		return FileEntry{}, VersionRecord{}, err
+	}
+	cleanupTmp = false
+
+	// 7. Garbage-collect ONLY object blobs no longer referenced by any retained version.
+	m.gcUnreferencedObjectsLocked(root.Path, idx)
 
 	info, err := os.Stat(fullPath)
 	if err != nil {
-		return FileEntry{}, ver, err
+		return FileEntry{}, rec, err
 	}
-	idxAfter := m.loadHistoryLocked(root.Path)
 	return FileEntry{
 		RootID:       rootID,
 		RelPath:      cleanRel,
 		Name:         filepath.Base(fullPath),
 		SizeBytes:    info.Size(),
 		ModifiedAt:   info.ModTime().UTC().Format(time.RFC3339),
-		VersionCount: len(idxAfter.Files[cleanRel]),
-	}, ver, nil
+		VersionCount: len(idx.Files[cleanRel]),
+	}, rec, nil
 }
 
-// ListVersions returns all immutable snapshots for a file (newest first, unlimited depth).
+// ListVersions returns all retained immutable snapshots for a file (newest first).
 func (m *Manager) ListVersions(rootID, relPath string) ([]VersionRecord, error) {
 	m.historyMu.Lock()
 	defer m.historyMu.Unlock()
@@ -622,7 +963,7 @@ func (m *Manager) ListVersions(rootID, relPath string) ([]VersionRecord, error) 
 	return out, nil
 }
 
-// RestoreVersion rolls back a workspace file to any previous versionId atomically.
+// RestoreVersion rolls back a workspace file to any retained versionId atomically.
 // The current state is preserved in history so rollbacks are always reversible.
 func (m *Manager) RestoreVersion(rootID, relPath, versionID string) (FileEntry, VersionRecord, error) {
 	m.historyMu.Lock()
@@ -651,9 +992,10 @@ func (m *Manager) RestoreVersion(rootID, relPath, versionID string) (FileEntry, 
 		return FileEntry{}, VersionRecord{}, errors.New("invalid version object checksum")
 	}
 	objPath := filepath.Join(m.historyDir(root.Path), "objects", target.SHA256)
-	data, err := os.ReadFile(objPath)
+	objFile, _, err := openRegularNoSymlink(objPath, MaxWriteBytes)
 	if err != nil {
 		return FileEntry{}, VersionRecord{}, fmt.Errorf("version object missing: %w", err)
 	}
-	return m.writeFileVersionedLocked(rootID, cleanRel, data, "restore", "Restored")
+	defer objFile.Close()
+	return m.writeFileVersionedStreamLocked(rootID, cleanRel, objFile, "restore", "Restored")
 }
