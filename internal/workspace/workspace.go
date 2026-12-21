@@ -692,16 +692,19 @@ func isOlderVersion(a, b VersionRecord) bool {
 	return a.VersionID < b.VersionID
 }
 
-func (m *Manager) pruneHistoryLocked(rootPath string, idx *historyIndex, protectedRel string) {
+func (m *Manager) pruneHistoryLocked(rootPath string, idx *historyIndex, protectedRel string) bool {
 	maxVer, maxBytes := m.historyLimitsLocked()
+	pruned := false
 
 	// 1. Enforce max versions per file (newest first).
 	for rel, versions := range idx.Files {
 		if len(versions) > maxVer {
 			idx.Files[rel] = versions[:maxVer]
+			pruned = true
 		}
 		if len(idx.Files[rel]) == 0 {
 			delete(idx.Files, rel)
+			pruned = true
 		}
 	}
 
@@ -761,6 +764,7 @@ func (m *Manager) pruneHistoryLocked(rootPath string, idx *historyIndex, protect
 		} else {
 			idx.Files[victimRel] = versions
 		}
+		pruned = true
 
 		sha := victimRec.SHA256
 		if refCount[sha] > 0 {
@@ -773,6 +777,7 @@ func (m *Manager) pruneHistoryLocked(rootPath string, idx *historyIndex, protect
 			}
 		}
 	}
+	return pruned
 }
 
 func (m *Manager) gcUnreferencedObjectsLocked(rootPath string, idx historyIndex) {
@@ -899,8 +904,8 @@ func (m *Manager) writeFileVersionedStreamLocked(rootID, relPath string, r io.Re
 		idx.Files[cleanRel] = append([]VersionRecord{rec}, existing...)
 		indexModified = true
 	}
-	m.pruneHistoryLocked(root.Path, &idx, cleanRel)
-	if indexModified || len(idx.Files[cleanRel]) != len(prevIdx.Files[cleanRel]) {
+	pruned := m.pruneHistoryLocked(root.Path, &idx, cleanRel)
+	if indexModified || pruned {
 		if err := m.saveHistoryLocked(root.Path, idx); err != nil {
 			return FileEntry{}, VersionRecord{}, err
 		}

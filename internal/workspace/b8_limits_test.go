@@ -3,6 +3,7 @@ package workspace
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -273,4 +274,119 @@ func TestWriteFileVersionedStreamAndLimit(t *testing.T) {
 	if err != nil || !bytes.Equal(got, payload) || readEntry.VersionCount != 1 {
 		t.Fatalf("ReadFile after stream write failed: err=%v got=%q entry=%+v", err, string(got), readEntry)
 	}
+}
+
+func assertIndexHasNoDanglingBlobs(t *testing.T, wsDir string) historyIndex {
+	t.Helper()
+	indexPath := filepath.Join(wsDir, ".photodew-history", "index.json")
+	raw, err := os.ReadFile(indexPath)
+	if err != nil {
+		t.Fatalf("read index.json: %v", err)
+	}
+	var idx historyIndex
+	if err := json.Unmarshal(raw, &idx); err != nil {
+		t.Fatalf("unmarshal index.json: %v", err)
+	}
+	objDir := filepath.Join(wsDir, ".photodew-history", "objects")
+	for rel, versions := range idx.Files {
+		for _, v := range versions {
+			objPath := filepath.Join(objDir, v.SHA256)
+			st, err := os.Stat(objPath)
+			if err != nil || !st.Mode().IsRegular() {
+				t.Fatalf("dangling blob reference in index.json: rel=%q versionId=%q sha256=%q err=%v", rel, v.VersionID, v.SHA256, err)
+			}
+		}
+	}
+	return idx
+}
+
+func TestDedupAutosaveCrossFilePrunePersistsIndexBeforeGC(t *testing.T) {
+	t.Run("byte-budget-prunes-other-file", func(t *testing.T) {
+		base := t.TempDir()
+		wsDir := filepath.Join(base, "ws")
+		if err := os.MkdirAll(wsDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		mgr := NewManager(filepath.Join(base, "workspaces.json"))
+		root, err := mgr.AddRoot(wsDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		otherPayload := bytes.Repeat([]byte("O"), 100)
+		cleanPayload := bytes.Repeat([]byte("C"), 100)
+
+		_, otherRec, err := mgr.WriteFileVersioned(root.RootID, "other.psd", otherPayload, "manual", "other-v1")
+		if err != nil {
+			t.Fatalf("write other.psd: %v", err)
+		}
+		_, cleanRec, err := mgr.WriteFileVersioned(root.RootID, "clean.psd", cleanPayload, "manual", "clean-v1")
+		if err != nil {
+			t.Fatalf("write clean.psd: %v", err)
+		}
+
+		// Lower total byte budget so only clean.psd (100 B) fits; other.psd (100 B) must be pruned.
+		mgr.SetHistoryLimits(30, 120)
+
+		// Deduplicated autosave on clean.psd leaves clean.psd unchanged in idx,
+		// while pruneHistoryLocked evicts other.psd in memory.
+		if _, _, err := mgr.WriteFileVersioned(root.RootID, "clean.psd", cleanPayload, "autosave", "dedup"); err != nil {
+			t.Fatalf("dedup autosave on clean.psd: %v", err)
+		}
+
+		// Reload index.json from disk and verify zero dangling blob references.
+		idx := assertIndexHasNoDanglingBlobs(t, wsDir)
+		if len(idx.Files["other.psd"]) != 0 {
+			t.Fatalf("expected other.psd to be pruned from persisted index.json, got %d versions", len(idx.Files["other.psd"]))
+		}
+		if len(idx.Files["clean.psd"]) != 1 || idx.Files["clean.psd"][0].SHA256 != cleanRec.SHA256 {
+			t.Fatalf("expected clean.psd to retain its single version in index.json, got %+v", idx.Files["clean.psd"])
+		}
+		objDir := filepath.Join(wsDir, ".photodew-history", "objects")
+		if _, err := os.Stat(filepath.Join(objDir, otherRec.SHA256)); !os.IsNotExist(err) {
+			t.Fatalf("expected pruned other.psd blob %s to be GC'd from disk, stat err=%v", otherRec.SHA256, err)
+		}
+	})
+
+	t.Run("max-versions-prunes-other-file", func(t *testing.T) {
+		base := t.TempDir()
+		wsDir := filepath.Join(base, "ws")
+		if err := os.MkdirAll(wsDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		mgr := NewManager(filepath.Join(base, "workspaces.json"))
+		root, err := mgr.AddRoot(wsDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_, otherV1, err := mgr.WriteFileVersioned(root.RootID, "other.psd", []byte("other-v1-payload"), "manual", "v1")
+		if err != nil {
+			t.Fatalf("write other.psd v1: %v", err)
+		}
+		_, otherV2, err := mgr.WriteFileVersioned(root.RootID, "other.psd", []byte("other-v2-payload"), "manual", "v2")
+		if err != nil {
+			t.Fatalf("write other.psd v2: %v", err)
+		}
+		cleanPayload := []byte("clean-v1-payload")
+		if _, _, err := mgr.WriteFileVersioned(root.RootID, "clean.psd", cleanPayload, "manual", "v1"); err != nil {
+			t.Fatalf("write clean.psd: %v", err)
+		}
+
+		// Lower maxVersionsPerFile to 1 so other.psd loses otherV1 during clean.psd dedup autosave.
+		mgr.SetHistoryLimits(1, DefaultMaxHistoryBytes)
+
+		if _, _, err := mgr.WriteFileVersioned(root.RootID, "clean.psd", cleanPayload, "autosave", "dedup"); err != nil {
+			t.Fatalf("dedup autosave on clean.psd: %v", err)
+		}
+
+		idx := assertIndexHasNoDanglingBlobs(t, wsDir)
+		if len(idx.Files["other.psd"]) != 1 || idx.Files["other.psd"][0].SHA256 != otherV2.SHA256 {
+			t.Fatalf("expected other.psd to retain only v2 in persisted index.json, got %+v", idx.Files["other.psd"])
+		}
+		objDir := filepath.Join(wsDir, ".photodew-history", "objects")
+		if _, err := os.Stat(filepath.Join(objDir, otherV1.SHA256)); !os.IsNotExist(err) {
+			t.Fatalf("expected pruned otherV1 blob %s to be GC'd from disk, stat err=%v", otherV1.SHA256, err)
+		}
+	})
 }
