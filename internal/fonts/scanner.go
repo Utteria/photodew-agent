@@ -296,12 +296,17 @@ func (r *Registry) Refresh() int {
 }
 
 func inspectFontFile(path, ext string) (FontEntry, bool) {
+	fileName := filepath.Base(path)
+	if fileName == "" || strings.HasPrefix(fileName, ".") {
+		return FontEntry{}, false
+	}
+
 	sum := sha256.Sum256([]byte(path))
 	ref := "f_" + hex.EncodeToString(sum[:8])
 	format := strings.TrimPrefix(ext, ".")
 
 	// Fallback metadata from filename.
-	base := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	base := strings.TrimSuffix(fileName, filepath.Ext(fileName))
 	family := strings.ReplaceAll(base, "_", " ")
 	style := "Regular"
 	var psName *string

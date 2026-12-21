@@ -192,6 +192,35 @@ func (m *Manager) ensureRuntime(ctx context.Context) error {
 	return nil
 }
 
+// VerifyBundledRuntime locates the bundled ONNX Runtime shared library next to
+// the running executable (never downloading from the network) and initializes
+// the ONNX Runtime environment to verify dynamic library loading (e.g. macOS
+// Hardened Runtime dlopen / Team ID validation).
+func VerifyBundledRuntime() (string, error) {
+	ortInitMu.Lock()
+	defer ortInitMu.Unlock()
+
+	spec, err := platformSpecFor(runtime.GOOS, runtime.GOARCH)
+	if err != nil {
+		return "", err
+	}
+	libPath := findBundledRuntime(spec)
+	if libPath == "" {
+		return "", fmt.Errorf("bundled %s not found alongside executable", spec.primaryLib)
+	}
+	if !ortReady {
+		if err := ort.SetSharedLibraryPath(libPath); err != nil {
+			return libPath, fmt.Errorf("set onnxruntime path %s: %w", libPath, err)
+		}
+		if err := ort.InitializeEnvironment(); err != nil {
+			return libPath, fmt.Errorf("initialize onnxruntime %s: %w", libPath, err)
+		}
+		ortLibPath = libPath
+		ortReady = true
+	}
+	return libPath, nil
+}
+
 func (m *Manager) downloadAndExtractRuntime(ctx context.Context, spec ortPlatformSpec, destDir string) error {
 	expectedHash := strings.ToLower(strings.TrimSpace(runtimeSHA256[spec.platformKey]))
 	if len(expectedHash) != 64 {
@@ -643,9 +672,11 @@ func (m *Manager) runInfer(ctx context.Context, spec catalogSpec, modelPath stri
 		fail("CHECKSUM_MISMATCH", err.Error())
 		return
 	}
-	if err := m.ensureRuntime(ctx); err != nil {
-		fail("RUNTIME_ERROR", err.Error())
-		return
+	if m.inferRunner == nil {
+		if err := m.ensureRuntime(ctx); err != nil {
+			fail("RUNTIME_ERROR", err.Error())
+			return
+		}
 	}
 	if ctx.Err() != nil {
 		fail("CANCELLED", "cancelled")
@@ -668,37 +699,47 @@ func (m *Manager) runInfer(ctx context.Context, spec catalogSpec, modelPath stri
 	}
 	updateProgress(0.45)
 
-	inTensor, err := ort.NewTensor(ort.NewShape(1, 3, int64(inH), int64(inW)), inputData)
-	if err != nil {
-		fail("INFER_ERROR", fmt.Sprintf("create input tensor: %v", err))
-		return
-	}
-	defer inTensor.Destroy()
+	var outData []float32
+	if m.inferRunner != nil {
+		outData, err = m.inferRunner(ctx, modelPath, inName, outName, inW, inH, inputData)
+		if err != nil {
+			fail("INFER_ERROR", err.Error())
+			return
+		}
+	} else {
+		inTensor, err := ort.NewTensor(ort.NewShape(1, 3, int64(inH), int64(inW)), inputData)
+		if err != nil {
+			fail("INFER_ERROR", fmt.Sprintf("create input tensor: %v", err))
+			return
+		}
+		defer inTensor.Destroy()
 
-	outTensor, err := ort.NewEmptyTensor[float32](ort.NewShape(1, 1, int64(inH), int64(inW)))
-	if err != nil {
-		fail("INFER_ERROR", fmt.Sprintf("create output tensor: %v", err))
-		return
-	}
-	defer outTensor.Destroy()
+		outTensor, err := ort.NewEmptyTensor[float32](ort.NewShape(1, 1, int64(inH), int64(inW)))
+		if err != nil {
+			fail("INFER_ERROR", fmt.Sprintf("create output tensor: %v", err))
+			return
+		}
+		defer outTensor.Destroy()
 
-	session, err := ort.NewAdvancedSession(
-		modelPath,
-		[]string{inName},
-		[]string{outName},
-		[]ort.Value{inTensor},
-		[]ort.Value{outTensor},
-		nil,
-	)
-	if err != nil {
-		fail("INFER_ERROR", fmt.Sprintf("create onnx session: %v", err))
-		return
-	}
-	defer session.Destroy()
+		session, err := ort.NewAdvancedSession(
+			modelPath,
+			[]string{inName},
+			[]string{outName},
+			[]ort.Value{inTensor},
+			[]ort.Value{outTensor},
+			nil,
+		)
+		if err != nil {
+			fail("INFER_ERROR", fmt.Sprintf("create onnx session: %v", err))
+			return
+		}
+		defer session.Destroy()
 
-	if err := session.Run(); err != nil {
-		fail("INFER_ERROR", fmt.Sprintf("run onnx inference: %v", err))
-		return
+		if err := session.Run(); err != nil {
+			fail("INFER_ERROR", fmt.Sprintf("run onnx inference: %v", err))
+			return
+		}
+		outData = outTensor.GetData()
 	}
 	if ctx.Err() != nil {
 		fail("CANCELLED", "cancelled")
@@ -706,7 +747,7 @@ func (m *Manager) runInfer(ctx context.Context, spec catalogSpec, modelPath stri
 	}
 	updateProgress(0.85)
 
-	maskBytes := TensorToMask(outTensor.GetData(), inW, inH, art.Width, art.Height)
+	maskBytes := TensorToMask(outData, inW, inH, art.Width, art.Height)
 	maskMeta := m.Artifacts.PutBytes(maskBytes, "application/octet-stream", art.Width, art.Height)
 
 	m.mu.Lock()

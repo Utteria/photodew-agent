@@ -173,8 +173,8 @@ func inspectProfileFile(path string) (ProfileEntry, bool) {
 		return ProfileEntry{}, false
 	}
 
-	deviceClass := mapDeviceClass(strings.TrimSpace(string(data[12:16])))
-	colorSpace := strings.TrimSpace(string(data[16:20]))
+	deviceClass := mapDeviceClass(strings.TrimSpace(strings.Trim(string(data[12:16]), "\x00")))
+	colorSpace := strings.TrimSpace(strings.Trim(string(data[16:20]), "\x00"))
 	if colorSpace == "" {
 		colorSpace = "RGB"
 	}
@@ -232,31 +232,58 @@ func extractDescTag(data []byte) string {
 		if string(data[off:off+4]) != "desc" {
 			continue
 		}
-		tagOff := int(binary.BigEndian.Uint32(data[off+4 : off+8]))
-		tagSize := int(binary.BigEndian.Uint32(data[off+8 : off+12]))
-		if tagOff < 128 || tagSize < 12 || tagOff+tagSize > len(data) {
+		tagOff := uint64(binary.BigEndian.Uint32(data[off+4 : off+8]))
+		tagSize := uint64(binary.BigEndian.Uint32(data[off+8 : off+12]))
+		if tagOff < 128 || tagSize < 12 || tagOff+tagSize > uint64(len(data)) {
 			return ""
 		}
 		raw := data[tagOff : tagOff+tagSize]
 		tagType := string(raw[0:4])
 		if tagType == "desc" && len(raw) >= 12 {
-			asciiLen := int(binary.BigEndian.Uint32(raw[8:12]))
-			if asciiLen > 0 && 12+asciiLen <= len(raw) {
+			asciiLen := uint64(binary.BigEndian.Uint32(raw[8:12]))
+			if asciiLen > 0 && 12+asciiLen <= uint64(len(raw)) {
 				return strings.TrimSpace(strings.TrimRight(string(raw[12:12+asciiLen]), "\x00"))
 			}
 		}
 		if tagType == "mluc" && len(raw) >= 28 {
 			recCount := int(binary.BigEndian.Uint32(raw[8:12]))
-			if recCount > 0 {
-				strLen := int(binary.BigEndian.Uint32(raw[20:24]))
-				strOff := int(binary.BigEndian.Uint32(raw[24:28]))
-				if strLen >= 2 && strOff >= 16 && strOff+strLen <= len(raw) {
-					u16 := make([]uint16, strLen/2)
-					for j := range u16 {
-						u16[j] = binary.BigEndian.Uint16(raw[strOff+j*2 : strOff+j*2+2])
-					}
-					return strings.TrimSpace(strings.TrimRight(string(utf16.Decode(u16)), "\x00"))
+			recSize := int(binary.BigEndian.Uint32(raw[12:16]))
+			if recSize < 12 {
+				recSize = 12
+			}
+			if recCount > 64 {
+				recCount = 64
+			}
+			var firstValid string
+			for r := 0; r < recCount; r++ {
+				rOff := 16 + r*recSize
+				if rOff+12 > len(raw) {
+					break
 				}
+				lang := strings.ToLower(string(raw[rOff : rOff+2]))
+				country := strings.ToUpper(string(raw[rOff+2 : rOff+4]))
+				strLen := uint64(binary.BigEndian.Uint32(raw[rOff+4 : rOff+8]))
+				strOff := uint64(binary.BigEndian.Uint32(raw[rOff+8 : rOff+12]))
+				if strLen < 2 || strOff < 16 || strOff+strLen > uint64(len(raw)) {
+					continue
+				}
+				u16 := make([]uint16, strLen/2)
+				for j := range u16 {
+					u16[j] = binary.BigEndian.Uint16(raw[strOff+uint64(j*2) : strOff+uint64(j*2)+2])
+				}
+				decoded := strings.TrimSpace(strings.TrimRight(string(utf16.Decode(u16)), "\x00"))
+				if decoded == "" {
+					continue
+				}
+				if lang == "en" && country == "US" {
+					return decoded
+				}
+				if firstValid == "" || lang == "en" {
+					firstValid = decoded
+				}
+			}
+			if firstValid != "" {
+				return firstValid
 			}
 		}
 	}

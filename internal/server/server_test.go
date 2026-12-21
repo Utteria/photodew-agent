@@ -329,7 +329,7 @@ func TestHTTPWailsAndDevOriginsRejectedByDefault(t *testing.T) {
 		}
 	}
 
-	// Default production AllowedOrigins must reject http://localhost:* and http://127.0.0.1:*
+	// Default production AllowedOrigins must reject http://localhost:* and http://127.0.0.1:* on other ports
 	for _, devOrigin := range []string{"http://localhost:5173", "http://127.0.0.1:5173", "http://localhost"} {
 		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:43123/rpc", strings.NewReader(`{"id":"1","method":"agent.hello","params":{}}`))
 		req.Header.Set("Origin", devOrigin)
@@ -338,6 +338,23 @@ func TestHTTPWailsAndDevOriginsRejectedByDefault(t *testing.T) {
 		if rec.Code != http.StatusForbidden {
 			t.Fatalf("expected 403 for dev origin %q by default, got %d", devOrigin, rec.Code)
 		}
+	}
+
+	// Exact same-origin local GUI font preview (Origin: http://127.0.0.1:43123) must not be 403
+	reqSameFont := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:43123/fonts/f_nonexistent", nil)
+	reqSameFont.Header.Set("Origin", "http://127.0.0.1:43123")
+	recSameFont := httptest.NewRecorder()
+	h.ServeHTTP(recSameFont, reqSameFont)
+	if recSameFont.Code != http.StatusNotFound {
+		t.Fatalf("expected exact same-origin /fonts/ to pass CORS (404 missing font, not 403), got %d", recSameFont.Code)
+	}
+	// Different loopback port on /fonts/ must still be rejected with 403
+	reqOtherPortFont := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:43123/fonts/f_nonexistent", nil)
+	reqOtherPortFont.Header.Set("Origin", "http://127.0.0.1:5173")
+	recOtherPortFont := httptest.NewRecorder()
+	h.ServeHTTP(recOtherPortFont, reqOtherPortFont)
+	if recOtherPortFont.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for different loopback port on /fonts/, got %d", recOtherPortFont.Code)
 	}
 
 	// Enabling dev origins (--allow-dev-origins) allows localhost/127.0.0.1 while keeping evil origins blocked
