@@ -172,12 +172,84 @@ func TestCancelJobReturnsJobSnapshot(t *testing.T) {
 	}
 }
 
+func buildMinimalONNXProto(inputName, outputName string) []byte {
+	encodeVarint := func(v uint64) []byte {
+		var out []byte
+		for v >= 0x80 {
+			out = append(out, byte(v)|0x80)
+			v >>= 7
+		}
+		out = append(out, byte(v))
+		return out
+	}
+	encodeLenField := func(fieldNum uint64, payload []byte) []byte {
+		var out []byte
+		out = append(out, encodeVarint((fieldNum<<3)|2)...)
+		out = append(out, encodeVarint(uint64(len(payload)))...)
+		out = append(out, payload...)
+		return out
+	}
+	inputInfo := encodeLenField(1, []byte(inputName))
+	outputInfo := encodeLenField(1, []byte(outputName))
+	var graph []byte
+	graph = append(graph, encodeLenField(11, inputInfo)...)
+	graph = append(graph, encodeLenField(12, outputInfo)...)
+	return encodeLenField(7, graph)
+}
+
 func TestRealLocalONNXInferenceFromR2(t *testing.T) {
-	if testing.Short() {
+	liveR2 := os.Getenv("PHOTODEW_LIVE_R2_TEST") == "1"
+	if liveR2 && testing.Short() {
 		t.Skip("skipping live R2 ONNX inference test in -short mode")
 	}
-	cacheDir := filepath.Join(os.TempDir(), "photodew-agent-test-onnx-cache")
-	m := NewManager(cacheDir)
+
+	modelDir := t.TempDir()
+	var m *Manager
+
+	if liveR2 {
+		m = NewManager(modelDir)
+	} else {
+		// Deterministic offline test: serve a valid minimal ONNX ModelProto from local httptest
+		// and verify full download -> SHA-256 -> on-disk verification -> protobuf IO parsing ->
+		// PreprocessRGBA -> inference -> TensorToMask -> artifact mask roundtrip.
+		modelBytes := buildMinimalONNXProto("input.1", "output")
+		sum := sha256.Sum256(modelBytes)
+		validHash := hex.EncodeToString(sum[:])
+
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/u2netp.onnx" {
+				http.NotFound(w, r)
+				return
+			}
+			_, _ = w.Write(modelBytes)
+		}))
+		defer ts.Close()
+
+		m = NewManager(modelDir)
+		m.baseURL = ts.URL + "/"
+		m.client = ts.Client()
+		spec := m.byID["u2netp"]
+		spec.Bytes = int64(len(modelBytes))
+		spec.SHA256 = validHash
+		m.byID["u2netp"] = spec
+		m.specs[0] = spec
+		m.inferRunner = func(_ context.Context, _ string, inName, outName string, inW, inH int, input []float32) ([]float32, error) {
+			if inName != "input.1" || outName != "output" {
+				t.Errorf("unexpected extracted ONNX IO names: in=%q out=%q", inName, outName)
+			}
+			// Derive foreground mask from preprocessed luminance (channel 0 = normalized R)
+			out := make([]float32, inW*inH)
+			for i := 0; i < inW*inH; i++ {
+				if input[i] > 0 {
+					out[i] = 1.0
+				} else {
+					out[i] = 0.0
+				}
+			}
+			return out, nil
+		}
+	}
+
 	var dlJob Job
 	for attempt := 0; attempt < 2; attempt++ {
 		var err error
@@ -223,7 +295,7 @@ func TestRealLocalONNXInferenceFromR2(t *testing.T) {
 			infJob = j
 			break
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(25 * time.Millisecond)
 	}
 	if infJob.State != "completed" {
 		t.Fatalf("expected completed inference job, got %+v", infJob)
@@ -235,6 +307,11 @@ func TestRealLocalONNXInferenceFromR2(t *testing.T) {
 	maskArt, ok := m.Artifacts.Get(res.ArtifactID)
 	if !ok || len(maskArt.Data) != w*h {
 		t.Fatalf("expected %d-byte mask artifact, got ok=%v len=%d", w*h, ok, len(maskArt.Data))
+	}
+	centerAlpha := maskArt.Data[32*w+32]
+	cornerAlpha := maskArt.Data[0]
+	if centerAlpha <= cornerAlpha {
+		t.Fatalf("expected foreground center alpha (%d) > background corner alpha (%d)", centerAlpha, cornerAlpha)
 	}
 }
 
@@ -781,5 +858,87 @@ func TestJobsFIFOCapPreservesActiveAndLatest200Finished(t *testing.T) {
 	m.mu.RUnlock()
 	if totalJobs != 200+len(activeIDs) {
 		t.Fatalf("expected exactly %d jobs in m.jobs (200 finished + %d active), got %d", 200+len(activeIDs), len(activeIDs), totalJobs)
+	}
+}
+
+func TestModelsLoopbackOverrideAndFaultInjection(t *testing.T) {
+	payload := []byte("hermetic-loopback-onnx-model-bytes")
+	sum := sha256.Sum256(payload)
+	validHash := hex.EncodeToString(sum[:])
+
+	tamper := false
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/u2netp.onnx" {
+			if tamper {
+				_, _ = w.Write([]byte("tampered"))
+				return
+			}
+			_, _ = w.Write(payload)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer ts.Close()
+
+	// 1. Valid loopback override + SHA-256 override works and still verifies SHA-256 fail-closed
+	t.Setenv("PHOTODEW_MODELS_MIRROR_URL", ts.URL)
+	t.Setenv("PHOTODEW_MODELS_SHA256_OVERRIDES", "u2netp="+validHash+":"+strconv.Itoa(len(payload)))
+	m := NewManager(t.TempDir())
+	if m.baseURL != ts.URL+"/" {
+		t.Fatalf("expected loopback baseURL %q, got %q", ts.URL+"/", m.baseURL)
+	}
+	tamper = true
+	jBad, err := m.StartDownload("u2netp", true)
+	if err != nil {
+		t.Fatalf("StartDownload tampered failed to start: %v", err)
+	}
+	jBad = waitJobDone(t, m, jBad.ID)
+	if jBad.State != "failed" || jBad.Error == nil || jBad.Error.Code != "CHECKSUM_MISMATCH" {
+		t.Fatalf("expected CHECKSUM_MISMATCH on tampered loopback payload, got %+v", jBad)
+	}
+
+	tamper = false
+	jOk, err := m.StartDownload("u2netp", true)
+	if err != nil {
+		t.Fatalf("StartDownload valid failed: %v", err)
+	}
+	jOk = waitJobDone(t, m, jOk.ID)
+	if jOk.State != "completed" {
+		t.Fatalf("expected completed loopback download, got %+v", jOk)
+	}
+
+	// 2. Without loopback mirror env var, SHA-256 override MUST be ignored (production pins intact)
+	t.Setenv("PHOTODEW_MODELS_MIRROR_URL", "")
+	t.Setenv("PHOTODEW_MODELS_SHA256_OVERRIDES", "u2netp="+validHash+":"+strconv.Itoa(len(payload)))
+	prodMgr := NewManager(t.TempDir())
+	if prodMgr.baseURL != DefaultBaseURL {
+		t.Fatalf("expected DefaultBaseURL, got %q", prodMgr.baseURL)
+	}
+	if prodMgr.byID["u2netp"].SHA256 != defaultCatalog[0].SHA256 {
+		t.Fatalf("production SHA-256 must never be overridden without loopback mirror, got %q", prodMgr.byID["u2netp"].SHA256)
+	}
+
+	// 3. Non-loopback overrides MUST be rejected fail-closed and ignore SHA-256 overrides
+	badOverrides := []string{
+		"http://evil.example",
+		"http://evil.example:8080/models",
+		"https://evil.example/models",
+		"http://127.0.0.1.evil.com:8080",
+		"http://169.254.169.254:80",
+		"http://127.0.0.1/models", // missing explicit port
+	}
+	for _, raw := range badOverrides {
+		t.Setenv("PHOTODEW_MODELS_MIRROR_URL", raw)
+		t.Setenv("PHOTODEW_MODELS_SHA256_OVERRIDES", "u2netp="+validHash+":"+strconv.Itoa(len(payload)))
+		badMgr := NewManager(t.TempDir())
+		if badMgr.baseURL != DefaultBaseURL {
+			t.Errorf("override %q must NOT change baseURL (got %q)", raw, badMgr.baseURL)
+		}
+		if badMgr.byID["u2netp"].SHA256 != defaultCatalog[0].SHA256 {
+			t.Errorf("override %q must NOT allow SHA-256 override", raw)
+		}
+		if _, err := badMgr.StartDownload("u2netp", true); err == nil {
+			t.Errorf("override %q: expected StartDownload to fail closed, got nil error", raw)
+		}
 	}
 }

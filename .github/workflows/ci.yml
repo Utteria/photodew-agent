@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  go-test:
+    name: Go Test & Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+      - name: Install GTK / WebKit2GTK dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config
+      - name: Vet, race test & build (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          go vet -tags webkit2_41 ./...
+          go test -race -count=1 -tags webkit2_41 ./...
+          go build -tags webkit2_41 ./...
+      - name: Vet, race test & build (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
+          go build ./...
+      - name: Vet, race test & build (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          go vet ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:CGO_ENABLED = '1'
+          go test -race -count=1 ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:CGO_ENABLED = '0'
+          go build ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  cloudflare-fonts-mirror:
+    name: Cloudflare Mirror Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install & run mirror tests
+        working-directory: cloudflare-fonts-mirror
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+
+  gui-e2e:
+    name: Offline Hermetic GUI E2E (Linux Chromium)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install GTK / WebKit2GTK for native binary build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config
+      - name: Build photodew-agent binary
+        run: go build -tags "production,webkit2_41" -o /tmp/photodew-agent-e2e ./cmd/photodew-agent
+      - name: Install Playwright & run offline hermetic GUI E2E
+        working-directory: e2e
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          AGENT_BIN=/tmp/photodew-agent-e2e npm run e2e

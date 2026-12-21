@@ -281,3 +281,125 @@ func TestUpdaterNoShellInjection(t *testing.T) {
 		time.Sleep(30 * time.Millisecond)
 	}
 }
+
+func TestUpdaterLoopbackOverrideAndFaultInjection(t *testing.T) {
+	payload := []byte("hermetic-updater-dmg-bytes")
+	sum := sha256.Sum256(payload)
+	validHash := hex.EncodeToString(sum[:])
+
+	var serverURL string
+	tamperSums := false
+	assetTarget := ""
+	mux := http.NewServeMux()
+	mux.HandleFunc("/updater/latest.json", func(w http.ResponseWriter, _ *http.Request) {
+		aURL := assetTarget
+		if aURL == "" {
+			aURL = serverURL + "/updater/PhotoDew-Agent-macos-arm64.dmg"
+		}
+		_ = json.NewEncoder(w).Encode(githubRelease{
+			TagName: "v9.9.9",
+			HTMLURL: "https://github.com/Utteria/photodew-agent/releases/tag/v9.9.9",
+			Assets: []githubAsset{
+				{Name: "PhotoDew-Agent-macos-arm64.dmg", BrowserDownloadURL: aURL},
+				{Name: "SHA256SUMS.txt", BrowserDownloadURL: serverURL + "/updater/SHA256SUMS.txt"},
+			},
+		})
+	})
+	mux.HandleFunc("/updater/PhotoDew-Agent-macos-arm64.dmg", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(payload)
+	})
+	mux.HandleFunc("/updater/SHA256SUMS.txt", func(w http.ResponseWriter, _ *http.Request) {
+		h := validHash
+		if tamperSums {
+			h = strings.Repeat("f", 64)
+		}
+		_, _ = w.Write([]byte(h + "  PhotoDew-Agent-macos-arm64.dmg\n"))
+	})
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+	serverURL = ts.URL
+
+	// 1. Valid loopback PHOTODEW_UPDATER_MANIFEST_URL works and still enforces fail-closed checksum & host allowlist
+	t.Setenv("PHOTODEW_UPDATER_MANIFEST_URL", ts.URL+"/updater/latest.json")
+	m := NewManager("0.5.1")
+	m.goos = "darwin"
+	m.goarch = "arm64"
+	st, err := m.Check(true)
+	if err != nil {
+		t.Fatalf("Check via loopback override failed: %v", err)
+	}
+	if !st.UpdateAvailable || st.LatestVersion != "9.9.9" {
+		t.Fatalf("expected v9.9.9 available, got %+v", st)
+	}
+	p, err := m.downloadAndVerify(st)
+	if err != nil {
+		t.Fatalf("downloadAndVerify valid loopback payload failed: %v", err)
+	}
+	_ = os.RemoveAll(filepath.Dir(p))
+
+	// Tampered checksum STILL fails closed under loopback override AND Check(false) preserves error state for UI polling
+	tamperSums = true
+	if pBad, err := m.downloadAndVerify(st); err == nil {
+		_ = os.RemoveAll(filepath.Dir(pBad))
+		t.Fatal("expected tampered SHA256SUMS to fail closed under loopback override")
+	}
+	m.setState("idle", "")
+	if err := m.Apply(); err != nil {
+		t.Fatalf("Apply failed to start: %v", err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	var errSt Status
+	for time.Now().Before(deadline) {
+		errSt, err = m.Check(false)
+		if err != nil {
+			t.Fatalf("Check(false) during/after Apply failed: %v", err)
+		}
+		if errSt.State == "error" {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if errSt.State != "error" || !strings.Contains(strings.ToLower(errSt.Error), "checksum") {
+		t.Fatalf("expected Check(false) to preserve checksum error state, got %+v", errSt)
+	}
+	tamperSums = false
+
+	// External host asset URL STILL rejected even under loopback override
+	m.setState("idle", "")
+	assetTarget = "http://evil.example/PhotoDew-Agent-macos-arm64.dmg"
+	stEvil, err := m.Check(true)
+	if err != nil {
+		t.Fatalf("Check with external asset URL failed: %v", err)
+	}
+	if stEvil.AssetURL != assetTarget {
+		t.Fatalf("expected stEvil.AssetURL=%q, got %q", assetTarget, stEvil.AssetURL)
+	}
+	if pEvil, err := m.downloadAndVerify(stEvil); err == nil {
+		_ = os.RemoveAll(filepath.Dir(pEvil))
+		t.Fatal("expected external asset URL to be rejected under loopback override")
+	}
+	assetTarget = ""
+
+	// 2. Non-loopback / malformed PHOTODEW_UPDATER_MANIFEST_URL MUST be rejected fail-closed
+	badOverrides := []string{
+		"http://evil.example/latest.json",
+		"http://evil.example:8080/latest.json",
+		"https://evil.example/latest.json",
+		"http://127.0.0.1.evil.com:8080/latest.json",
+		"http://169.254.169.254:80/latest.json",
+		"http://127.0.0.1/latest.json", // missing explicit port
+	}
+	for _, raw := range badOverrides {
+		t.Setenv("PHOTODEW_UPDATER_MANIFEST_URL", raw)
+		badMgr := NewManager("0.5.1")
+		if badMgr.releaseAPI != DefaultLatestReleaseURL {
+			t.Errorf("override %q must NOT overwrite releaseAPI (got %q)", raw, badMgr.releaseAPI)
+		}
+		if badMgr.allowInsecureHTTP {
+			t.Errorf("override %q must NOT enable allowInsecureHTTP", raw)
+		}
+		if _, err := badMgr.Check(true); err == nil {
+			t.Errorf("override %q: expected Check to fail closed, got nil error", raw)
+		}
+	}
+}

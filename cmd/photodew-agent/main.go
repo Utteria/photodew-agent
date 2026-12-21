@@ -20,6 +20,7 @@ import (
 	"github.com/Utteria/photodew-agent/internal/fonts"
 	"github.com/Utteria/photodew-agent/internal/gui"
 	"github.com/Utteria/photodew-agent/internal/i18n"
+	"github.com/Utteria/photodew-agent/internal/models"
 	"github.com/Utteria/photodew-agent/internal/server"
 )
 
@@ -38,6 +39,13 @@ func main() {
 		switch os.Args[1] {
 		case "version", "--version", "-v":
 			fmt.Printf("photodew-agent v%s (%s/%s)\n", server.AgentVersion, runtime.GOOS, runtime.GOARCH)
+			return
+		case "check-runtime":
+			libPath, err := models.VerifyBundledRuntime()
+			if err != nil {
+				log.Fatalf("bundled ONNX runtime verification failed: %v", err)
+			}
+			fmt.Printf("ONNX Runtime verified: %s\n", libPath)
 			return
 		case "fonts":
 			reg := fonts.NewRegistry()

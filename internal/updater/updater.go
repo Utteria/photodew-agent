@@ -62,6 +62,7 @@ type Manager struct {
 	mu                   sync.RWMutex
 	currentVersion       string
 	releaseAPI           string
+	overrideErr          error
 	client               *http.Client
 	status               Status
 	lastChecked          time.Time
@@ -69,11 +70,34 @@ type Manager struct {
 	goos                 string
 	goarch               string
 	allowedDownloadHosts map[string]bool // nil in prod -> defaultAllowedDownloadHosts
-	allowInsecureHTTP    bool            // false in prod; test-only
+	allowInsecureHTTP    bool            // false in prod; test/loopback-override only
+}
+
+func validateLoopbackManifestURL(raw string) (string, string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return "", "", fmt.Errorf("invalid loopback manifest URL: %w", err)
+	}
+	if !strings.EqualFold(u.Scheme, "http") {
+		return "", "", fmt.Errorf("loopback manifest override requires http scheme, got %q", u.Scheme)
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", "", errors.New("loopback manifest override must not include userinfo, query, or fragment")
+	}
+	host := strings.ToLower(u.Hostname())
+	if host != "127.0.0.1" && host != "localhost" {
+		return "", "", fmt.Errorf("loopback manifest override rejected non-loopback host %q", host)
+	}
+	portStr := u.Port()
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port <= 0 || port > 65535 {
+		return "", "", fmt.Errorf("loopback manifest override requires explicit valid port, got %q", portStr)
+	}
+	return u.String(), host, nil
 }
 
 func NewManager(currentVersion string) *Manager {
-	return &Manager{
+	m := &Manager{
 		currentVersion: strings.TrimPrefix(strings.TrimSpace(currentVersion), "v"),
 		releaseAPI:     DefaultLatestReleaseURL,
 		client:         &http.Client{Timeout: 20 * time.Second},
@@ -84,6 +108,17 @@ func NewManager(currentVersion string) *Manager {
 		goos:   runtime.GOOS,
 		goarch: runtime.GOARCH,
 	}
+	if envURL := strings.TrimSpace(os.Getenv("PHOTODEW_UPDATER_MANIFEST_URL")); envURL != "" {
+		validated, host, err := validateLoopbackManifestURL(envURL)
+		if err != nil {
+			m.overrideErr = fmt.Errorf("PHOTODEW_UPDATER_MANIFEST_URL: %w", err)
+		} else {
+			m.releaseAPI = validated
+			m.allowInsecureHTTP = true
+			m.allowedDownloadHosts = map[string]bool{host: true}
+		}
+	}
+	return m
 }
 
 func (m *Manager) SetOnRequestQuit(fn func()) {
@@ -283,8 +318,11 @@ func (m *Manager) fetchRelease(endpoint, wantAsset string) (latest, releaseURL, 
 
 // Check queries GitHub Releases for a newer version. Uses a 1-hour cache unless force is true.
 func (m *Manager) Check(force bool) (Status, error) {
+	if m.overrideErr != nil {
+		return m.Status(), m.overrideErr
+	}
 	m.mu.RLock()
-	if !force && !m.lastChecked.IsZero() && time.Since(m.lastChecked) < time.Hour && m.status.State == "idle" {
+	if !force && !m.lastChecked.IsZero() && time.Since(m.lastChecked) < time.Hour && (m.status.State == "idle" || m.status.State == "error") {
 		st := m.status
 		m.mu.RUnlock()
 		return st, nil
@@ -358,6 +396,9 @@ func (m *Manager) Apply() error {
 }
 
 func (m *Manager) downloadAndVerify(st Status) (string, error) {
+	if m.overrideErr != nil {
+		return "", m.overrideErr
+	}
 	if st.AssetName == "" || filepath.Base(st.AssetName) != st.AssetName || strings.ContainsAny(st.AssetName, `/\`) {
 		return "", errors.New("invalid update asset name")
 	}

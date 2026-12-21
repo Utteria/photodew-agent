@@ -321,6 +321,9 @@ func (s *Server) isOriginAllowed(origin string) bool {
 	if origin == "" {
 		return true // Same-origin / local UI / CLI calls
 	}
+	if s.Addr != "" && origin == "http://"+s.Addr {
+		return true // Exact same-origin (e.g. local GUI FontFace CORS fetch to /fonts/<ref>)
+	}
 	s.mu.RLock()
 	allowedOrigins := make([]string, len(s.AllowedOrigins))
 	copy(allowedOrigins, s.AllowedOrigins)

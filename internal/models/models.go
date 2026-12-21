@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -110,6 +112,7 @@ type Manager struct {
 	mu               sync.RWMutex
 	dir              string
 	baseURL          string
+	overrideErr      error
 	specs            []catalogSpec
 	byID             map[string]catalogSpec
 	client           *http.Client
@@ -122,7 +125,44 @@ type Manager struct {
 	lastErr          map[string]string
 	verifiedCache    map[string]verifiedModelEntry
 	onJobUpdate      func(Job)
+	inferRunner      func(ctx context.Context, modelPath, inName, outName string, inW, inH int, input []float32) ([]float32, error)
 	Artifacts        *ArtifactStore
+}
+
+func validateLoopbackOverrideURL(raw string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return "", fmt.Errorf("invalid loopback mirror URL: %w", err)
+	}
+	if !strings.EqualFold(u.Scheme, "http") {
+		return "", fmt.Errorf("loopback mirror override requires http scheme, got %q", u.Scheme)
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", errors.New("loopback mirror override must not include userinfo, query, or fragment")
+	}
+	host := strings.ToLower(u.Hostname())
+	if host != "127.0.0.1" && host != "localhost" {
+		return "", fmt.Errorf("loopback mirror override rejected non-loopback host %q", host)
+	}
+	portStr := u.Port()
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port <= 0 || port > 65535 {
+		return "", fmt.Errorf("loopback mirror override requires explicit valid port, got %q", portStr)
+	}
+	return strings.TrimRight(u.String(), "/") + "/", nil
+}
+
+func isValidHexSHA256(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
 }
 
 func defaultModelsDir() string {
@@ -139,13 +179,50 @@ func NewManager(dir string) *Manager {
 	}
 	specs := make([]catalogSpec, len(defaultCatalog))
 	copy(specs, defaultCatalog)
+
+	baseURL := DefaultBaseURL
+	var overrideErr error
+	if envURL := strings.TrimSpace(os.Getenv("PHOTODEW_MODELS_MIRROR_URL")); envURL != "" {
+		if validated, err := validateLoopbackOverrideURL(envURL); err != nil {
+			overrideErr = fmt.Errorf("PHOTODEW_MODELS_MIRROR_URL: %w", err)
+		} else {
+			baseURL = validated
+			// Optional SHA-256/size overrides are ONLY honored when a valid loopback mirror is active.
+			if rawOverrides := strings.TrimSpace(os.Getenv("PHOTODEW_MODELS_SHA256_OVERRIDES")); rawOverrides != "" {
+				for _, item := range strings.Split(rawOverrides, ",") {
+					kv := strings.SplitN(strings.TrimSpace(item), "=", 2)
+					if len(kv) != 2 {
+						continue
+					}
+					id := strings.TrimSpace(kv[0])
+					parts := strings.SplitN(strings.TrimSpace(kv[1]), ":", 2)
+					if len(parts) != 2 {
+						continue
+					}
+					sha := strings.ToLower(strings.TrimSpace(parts[0]))
+					sz, err := strconv.ParseInt(strings.TrimSpace(parts[1]), 10, 64)
+					if !isValidHexSHA256(sha) || err != nil || sz <= 0 {
+						continue
+					}
+					for i := range specs {
+						if specs[i].ID == id {
+							specs[i].SHA256 = sha
+							specs[i].Bytes = sz
+						}
+					}
+				}
+			}
+		}
+	}
+
 	byID := make(map[string]catalogSpec, len(specs))
 	for _, s := range specs {
 		byID[s.ID] = s
 	}
 	return &Manager{
 		dir:            dir,
-		baseURL:        DefaultBaseURL,
+		baseURL:        baseURL,
+		overrideErr:    overrideErr,
 		specs:          specs,
 		byID:           byID,
 		client:         &http.Client{Timeout: 10 * time.Minute},
@@ -347,6 +424,9 @@ func (m *Manager) GetJob(jobID string) (Job, bool) {
 
 // StartDownload starts (or attaches to an in-flight) verified download for modelID.
 func (m *Manager) StartDownload(modelID string, licenseAccepted bool) (Job, error) {
+	if m.overrideErr != nil {
+		return Job{}, m.overrideErr
+	}
 	if !licenseAccepted {
 		return Job{}, errors.New("model license must be accepted")
 	}

@@ -277,3 +277,218 @@ func TestImportZip256MiBCapAndManifestUninstall(t *testing.T) {
 		}
 	}
 }
+
+func TestCatalogInstallUninstallFullLifecycle(t *testing.T) {
+	regSum := sha256.Sum256(goregular.TTF)
+	regSHA := hex.EncodeToString(regSum[:])
+	boldSum := sha256.Sum256(gobold.TTF)
+	boldSHA := hex.EncodeToString(boldSum[:])
+
+	missingBold := false
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/catalog.json":
+			_ = json.NewEncoder(w).Encode(CatalogResponse{
+				Version: 1,
+				Total:   2,
+				Fonts: []CatalogFont{
+					{
+						ID:       "go-sans",
+						Family:   "Go Sans",
+						Category: "sans-serif",
+						Scripts:  []string{"latin"},
+						Weights:  []int{300, 400, 700},
+						License:  "MIT",
+					},
+					{
+						ID:       "go-single",
+						Family:   "Go Single",
+						Category: "sans-serif",
+						Scripts:  []string{"latin"},
+						Weights:  []int{400, 700},
+						License:  "OFL-1.1",
+					},
+				},
+			})
+		case "/official.json":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"fonts": []OfficialFont{{
+					ID:          "mirror-official",
+					Family:      "Mirror Official",
+					Category:    "sans-serif",
+					Scripts:     []string{"latin"},
+					Weights:     []int{400},
+					License:     "Commercial Free",
+					OfficialURL: "https://example.com/official",
+				}},
+			})
+		case "/download/go-sans/400.ttf", "/download/go-single/400.ttf":
+			w.Header().Set("X-Font-SHA256", regSHA)
+			_, _ = w.Write(goregular.TTF)
+		case "/download/go-sans/700.ttf":
+			w.Header().Set("X-Font-SHA256", boldSHA)
+			_, _ = w.Write(gobold.TTF)
+		case "/download/go-single/700.ttf":
+			if missingBold {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("X-Font-SHA256", boldSHA)
+			_, _ = w.Write(gobold.TTF)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	root := t.TempDir()
+	recPath := filepath.Join(root, "installed-fonts.json")
+	installRoot := filepath.Join(root, "fonts")
+
+	m := &Manager{
+		mirrorBase:  ts.URL,
+		installRoot: installRoot,
+		recordPath:  recPath,
+		client:      ts.Client(),
+		installed:   make(map[string]InstalledRecord),
+	}
+
+	// 1. Multi-weight Install (400 + 700) writes both TTFs, LICENSE.txt, and persists record
+	rec, err := m.Install("go-sans")
+	if err != nil {
+		t.Fatalf("Install(go-sans) failed: %v", err)
+	}
+	if len(rec.Files) != 2 || len(rec.RegistryNames) != 2 {
+		t.Fatalf("expected 2 installed weights and 2 registry names, got %+v", rec)
+	}
+	for _, f := range rec.Files {
+		if _, err := os.Stat(f); err != nil {
+			t.Fatalf("expected installed font file %s to exist: %v", f, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(installRoot, "go-sans", "LICENSE.txt")); err != nil {
+		t.Fatalf("expected LICENSE.txt alongside installed font: %v", err)
+	}
+
+	// 2. Fresh Manager reloading persisted installed-fonts.json sees go-sans
+	mReload := &Manager{
+		mirrorBase:  ts.URL,
+		installRoot: installRoot,
+		recordPath:  recPath,
+		client:      ts.Client(),
+		installed:   make(map[string]InstalledRecord),
+	}
+	mReload.loadInstalled()
+	ids := mReload.InstalledIDs()
+	if len(ids) != 1 || ids[0] != "go-sans" {
+		t.Fatalf("expected reloaded installed IDs [go-sans], got %v", ids)
+	}
+
+	// 3. Secondary weight 404 is tolerated when primary weight succeeds
+	missingBold = true
+	recSingle, err := m.Install("go-single")
+	if err != nil {
+		t.Fatalf("Install(go-single) with missing secondary 700 should succeed: %v", err)
+	}
+	if len(recSingle.Files) != 1 {
+		t.Fatalf("expected 1 installed weight for go-single, got %+v", recSingle)
+	}
+
+	// 4. Re-install cleanly replaces directory with no .tmp leftover
+	if _, err := m.Install("go-sans"); err != nil {
+		t.Fatalf("re-install go-sans failed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(installRoot, ".go-sans.tmp")); !os.IsNotExist(err) {
+		t.Fatalf("expected no leftover tmp dir after re-install, err=%v", err)
+	}
+
+	// 5. Uninstall removes files, directory, and persisted record
+	if err := m.Uninstall("go-sans"); err != nil {
+		t.Fatalf("Uninstall(go-sans) failed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(installRoot, "go-sans")); !os.IsNotExist(err) {
+		t.Fatalf("expected go-sans directory removed after Uninstall, err=%v", err)
+	}
+	for _, id := range m.InstalledIDs() {
+		if id == "go-sans" {
+			t.Fatal("go-sans should be removed from InstalledIDs after Uninstall")
+		}
+	}
+
+	// 6. Invalid IDs & missing catalog IDs fail cleanly
+	if _, err := m.Install("../evil"); err == nil {
+		t.Fatal("expected invalid id error on Install")
+	}
+	if err := m.Uninstall("../evil"); err == nil {
+		t.Fatal("expected invalid id error on Uninstall")
+	}
+	if _, err := m.Install("not-in-catalog"); err == nil {
+		t.Fatal("expected not-found error for unknown font id")
+	}
+
+	// 7. FetchOfficialFonts reads mirror and falls back to curated when mirror unavailable
+	off := m.FetchOfficialFonts(true)
+	if len(off) != 1 || off[0].ID != "mirror-official" {
+		t.Fatalf("expected mirror official font, got %+v", off)
+	}
+	ts.Close()
+	fallbackOff := m.FetchOfficialFonts(true)
+	if len(fallbackOff) == 0 {
+		t.Fatal("expected CuratedOfficialFonts fallback when mirror is unreachable")
+	}
+}
+
+func TestCatalogLoopbackOverrideAndFaultInjection(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/catalog.json" {
+			_ = json.NewEncoder(w).Encode(CatalogResponse{
+				Version: 1,
+				Total:   1,
+				Fonts: []CatalogFont{{
+					ID:      "loopback-font",
+					Family:  "Loopback Font",
+					Weights: []int{400},
+					License: "OFL-1.1",
+				}},
+			})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer ts.Close()
+
+	// 1. Valid loopback 127.0.0.1:<port> override is accepted
+	t.Setenv("PHOTODEW_CATALOG_MIRROR_URL", ts.URL)
+	m := NewManager(DefaultMirrorBase)
+	if m.mirrorBase != ts.URL {
+		t.Fatalf("expected loopback mirrorBase %q, got %q", ts.URL, m.mirrorBase)
+	}
+	cat, err := m.FetchCatalog(true)
+	if err != nil {
+		t.Fatalf("FetchCatalog via loopback override failed: %v", err)
+	}
+	if len(cat.Fonts) != 1 || cat.Fonts[0].ID != "loopback-font" {
+		t.Fatalf("unexpected loopback catalog response: %+v", cat)
+	}
+
+	// 2. Non-loopback / malformed overrides MUST be rejected fail-closed
+	badOverrides := []string{
+		"http://evil.example",
+		"http://evil.example:8080",
+		"https://evil.example",
+		"http://127.0.0.1.evil.com:8080",
+		"http://169.254.169.254:80",
+		"http://127.0.0.1", // missing explicit port
+		"ftp://127.0.0.1:8080",
+	}
+	for _, raw := range badOverrides {
+		t.Setenv("PHOTODEW_CATALOG_MIRROR_URL", raw)
+		badMgr := NewManager(DefaultMirrorBase)
+		if badMgr.mirrorBase != DefaultMirrorBase {
+			t.Errorf("override %q must NOT overwrite mirrorBase (got %q)", raw, badMgr.mirrorBase)
+		}
+		if _, err := badMgr.FetchCatalog(true); err == nil {
+			t.Errorf("override %q: expected FetchCatalog to fail closed, got nil error", raw)
+		}
+	}
+}

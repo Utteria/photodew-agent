@@ -2,11 +2,8 @@ name: Build & Release Installers (macOS / Windows / Linux)
 
 on:
   push:
-    branches:
-      - main
     tags:
       - 'v*'
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -20,22 +17,29 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24'
-      - name: Go race unit tests
-        run: go test -race -v ./internal/server/... ./internal/fonts/... ./internal/i18n/... ./internal/catalog/... ./internal/updater/... ./internal/icc/... ./internal/assets/... ./internal/workspace/... ./internal/models/...
       - name: Install GTK / WebKit2GTK for native binary build
         run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config
+      - name: Go vet & race unit tests
+        run: |
+          go vet -tags webkit2_41 ./...
+          go test -race -count=1 -tags webkit2_41 ./...
       - name: Build binary for UI E2E acceptance
         run: go build -tags "production,webkit2_41" -o /tmp/photodew-agent-e2e ./cmd/photodew-agent
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install Playwright & run full UI-level user-journey E2E acceptance
+      - name: Cloudflare mirror unit tests
+        working-directory: cloudflare-fonts-mirror
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+      - name: Install Playwright & run offline hermetic GUI E2E acceptance
         working-directory: e2e
         run: |
-          npm install --no-audit --no-fund
-          npx playwright install chromium
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
           AGENT_BIN=/tmp/photodew-agent-e2e npm run e2e
 
   build-macos:
@@ -110,7 +114,7 @@ jobs:
           cp -R "$APP_DIR" dmg-stage/
           ln -s /Applications dmg-stage/Applications
 
-      - name: Sign & Notarize macOS .app and .dmg (${{ matrix.goarch }})
+      - name: Sign, Verify Hardened Runtime dlopen & Notarize macOS .app and .dmg (${{ matrix.goarch }})
         env:
           APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
           APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
@@ -118,34 +122,76 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
         run: |
+          set -euo pipefail
           DMG_PATH="dist/PhotoDew-Agent-macos-${{ matrix.goarch }}.dmg"
           APP_PATH="dmg-stage/PhotoDew Agent.app"
 
-          if [ -n "$APPLE_CERT_P12_BASE64" ]; then
-            echo "Importing Developer ID Application certificate..."
-            KEYCHAIN_PATH="$RUNNER_TEMP/photodew-signing.keychain-db"
-            KEYCHAIN_PASS="$(openssl rand -hex 16)"
-            CERT_PATH="$RUNNER_TEMP/developer-id.p12"
+          if [ -z "$APPLE_CERT_P12_BASE64" ] || [ -z "$APPLE_CERT_PASSWORD" ]; then
+            echo "::error::Missing required Apple signing credentials (APPLE_CERT_P12_BASE64 / APPLE_CERT_PASSWORD); refusing to ship unsigned macOS DMG"
+            exit 1
+          fi
+          if [ -z "$APPLE_ID" ] || [ -z "$APPLE_TEAM_ID" ] || [ -z "$APPLE_APP_SPECIFIC_PASSWORD" ]; then
+            echo "::error::Missing required Apple notarization credentials (APPLE_ID / APPLE_TEAM_ID / APPLE_APP_SPECIFIC_PASSWORD); refusing to ship unnotarized macOS DMG"
+            exit 1
+          fi
 
-            echo "$APPLE_CERT_P12_BASE64" | base64 --decode > "$CERT_PATH"
-            security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
-            security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-            security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
-            security import "$CERT_PATH" -P "$APPLE_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-            security list-keychain -d user -s "$KEYCHAIN_PATH"
-            security set-key-partition-list -S apple-tool:,apple:,codesign: -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          echo "Importing Developer ID Application certificate..."
+          KEYCHAIN_PATH="$RUNNER_TEMP/photodew-signing.keychain-db"
+          KEYCHAIN_PASS="$(openssl rand -hex 16)"
+          CERT_PATH="$RUNNER_TEMP/developer-id.p12"
 
-            SIGN_IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | awk -F\" '/Developer ID Application/ {print $2; exit}')"
-            if [ -z "$SIGN_IDENTITY" ]; then
-              echo "::error::No 'Developer ID Application' identity found in APPLE_CERT_P12_BASE64"
+          echo "$APPLE_CERT_P12_BASE64" | base64 --decode > "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$APPLE_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+
+          SIGN_IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | awk -F\" '/Developer ID Application/ {print $2; exit}')"
+          if [ -z "$SIGN_IDENTITY" ]; then
+            echo "::error::No 'Developer ID Application' identity found in APPLE_CERT_P12_BASE64"
+            exit 1
+          fi
+          echo "Signing bundled libonnxruntime.dylib and .app with strict Hardened Runtime: $SIGN_IDENTITY"
+          codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP_PATH/Contents/Frameworks/libonnxruntime.dylib"
+          codesign --force --deep --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP_PATH"
+          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+
+          # Post-signing macOS Hardened Runtime dlopen & agent launch smoke verification
+          RUN_SMOKE=1
+          HOST_ARCH="$(uname -m)"
+          if [ "${{ matrix.goarch }}" = "amd64" ] && [ "$HOST_ARCH" = "arm64" ]; then
+            if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+              echo "::warning::Rosetta 2 unavailable on arm64 runner; skipping amd64 execution smoke"
+              RUN_SMOKE=0
+            fi
+          fi
+          if [ "$RUN_SMOKE" = "1" ]; then
+            echo "Running post-signing Hardened Runtime dlopen & launch smoke checks on $APP_PATH..."
+            "$APP_PATH/Contents/MacOS/photodew-agent" version
+            "$APP_PATH/Contents/MacOS/photodew-agent" check-runtime
+            SMOKE_HOME="$(mktemp -d)"
+            HOME="$SMOKE_HOME" "$APP_PATH/Contents/MacOS/photodew-agent" --headless --port 43199 >"$SMOKE_HOME/agent.log" 2>&1 &
+            SMOKE_PID=$!
+            READY=0
+            for i in $(seq 1 30); do
+              if curl -fsS "http://127.0.0.1:43199/api/status" | grep -q '"agentVersion"'; then
+                READY=1
+                break
+              fi
+              sleep 0.25
+            done
+            kill "$SMOKE_PID" 2>/dev/null || true
+            wait "$SMOKE_PID" 2>/dev/null || true
+            if [ "$READY" != "1" ]; then
+              echo "::error::Signed macOS .app failed headless launch smoke check"
+              cat "$SMOKE_HOME/agent.log"
+              rm -rf "$SMOKE_HOME"
               exit 1
             fi
-            echo "Signing bundled libonnxruntime.dylib and .app with strict Hardened Runtime: $SIGN_IDENTITY"
-            codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP_PATH/Contents/Frameworks/libonnxruntime.dylib"
-            codesign --force --deep --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP_PATH"
-            codesign --verify --deep --strict --verbose=2 "$APP_PATH"
-          else
-            echo "::warning::APPLE_CERT_P12_BASE64 not set; building unsigned .dmg"
+            rm -rf "$SMOKE_HOME"
+            echo "macOS signed .app Hardened Runtime dlopen + headless launch smoke PASSED"
           fi
 
           RW_DMG="dist/PhotoDew-Agent-macos-${{ matrix.goarch }}-rw.dmg"
@@ -163,31 +209,27 @@ jobs:
           hdiutil convert "$RW_DMG" -format UDZO -o "$DMG_PATH" -ov
           rm -f "$RW_DMG"
 
-          if [ -n "$APPLE_CERT_P12_BASE64" ]; then
-            codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG_PATH"
-            codesign --verify --verbose=2 "$DMG_PATH"
+          codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG_PATH"
+          codesign --verify --verbose=2 "$DMG_PATH"
 
-            if [ -n "$APPLE_ID" ] && [ -n "$APPLE_TEAM_ID" ] && [ -n "$APPLE_APP_SPECIFIC_PASSWORD" ]; then
-              echo "Submitting .dmg for Apple Notarization..."
-              xcrun notarytool submit "$DMG_PATH" \
-                --apple-id "$APPLE_ID" \
-                --team-id "$APPLE_TEAM_ID" \
-                --password "$APPLE_APP_SPECIFIC_PASSWORD" \
-                --wait
-              echo "Stapling notarization ticket to .dmg..."
-              xcrun stapler staple "$DMG_PATH"
-              xcrun stapler validate "$DMG_PATH"
-              spctl -a -t open --context context:primary-signature -v "$DMG_PATH"
-            else
-              echo "::warning::Notarization secrets incomplete; skipping notarytool"
-            fi
-          fi
+          echo "Submitting .dmg for Apple Notarization..."
+          xcrun notarytool submit "$DMG_PATH" \
+            --apple-id "$APPLE_ID" \
+            --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+            --wait
+          echo "Stapling notarization ticket to .dmg..."
+          xcrun stapler staple "$DMG_PATH"
+          xcrun stapler validate "$DMG_PATH"
+          spctl -a -t open --context context:primary-signature -v "$DMG_PATH"
+
           TAR_STAGE="$RUNNER_TEMP/macos-tar-stage"
           rm -rf "$TAR_STAGE"
           mkdir -p "$TAR_STAGE"
           cp "$APP_PATH/Contents/MacOS/photodew-agent" "$TAR_STAGE/photodew-agent"
           cp "$APP_PATH/Contents/Frameworks/libonnxruntime.dylib" "$TAR_STAGE/libonnxruntime.dylib"
           tar -czf "dist/PhotoDew-Agent-macos-${{ matrix.goarch }}.tar.gz" -C "$TAR_STAGE" photodew-agent libonnxruntime.dylib
+          tar -tzf "dist/PhotoDew-Agent-macos-${{ matrix.goarch }}.tar.gz" | grep -q 'libonnxruntime.dylib'
       - uses: actions/upload-artifact@v4
         with:
           name: macos-${{ matrix.goarch }}
@@ -214,8 +256,11 @@ jobs:
           GOOS: windows
           GOARCH: ${{ matrix.goarch }}
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           go build -tags production -trimpath -ldflags="-H windowsgui -s -w" -o "dist/photodew-agent.exe" ./cmd/photodew-agent
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $ortVer = "1.23.1"
           $ortArch = if ("${{ matrix.goarch }}" -eq "amd64") { "x64" } else { "arm64" }
           $ortSha256 = if ("${{ matrix.goarch }}" -eq "amd64") { "d57817ee1e1aec8a7b4973ded0536f9be19ce0aa2152ff06a07952ed44790ed7" } else { "1890c8b84791d796c49c4a615d0b746c0272fcca64da6be03d03952c2c1a495e" }
@@ -261,6 +306,45 @@ jobs:
           "@
           Set-Content -Path installer.iss -Value $iss -Encoding UTF8
           iscc installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Post-packaging Windows smoke check (${{ matrix.goarch }})
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $zipPath = "dist/PhotoDew-Agent-windows-${{ matrix.goarch }}-portable.zip"
+          $setupPath = "dist/PhotoDew-Agent-windows-${{ matrix.goarch }}-setup.exe"
+          if (-not (Test-Path $zipPath) -or -not (Test-Path $setupPath)) {
+            throw "Expected Windows packaged artifacts missing"
+          }
+          $smokeDir = Join-Path $env:RUNNER_TEMP "win-smoke-${{ matrix.goarch }}"
+          if (Test-Path $smokeDir) { Remove-Item -Recurse -Force $smokeDir }
+          Expand-Archive -Path $zipPath -DestinationPath $smokeDir -Force
+          $exe = Join-Path $smokeDir "photodew-agent.exe"
+          $dll = Join-Path $smokeDir "onnxruntime.dll"
+          if (-not (Test-Path $exe) -or -not (Test-Path $dll)) {
+            throw "Portable zip missing photodew-agent.exe or onnxruntime.dll"
+          }
+          if ("${{ matrix.goarch }}" -eq "amd64") {
+            $rtProc = Start-Process -FilePath $exe -ArgumentList "check-runtime" -Wait -PassThru -NoNewWindow
+            $LASTEXITCODE = $rtProc.ExitCode
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $proc = Start-Process -FilePath $exe -ArgumentList "--headless", "--port", "43199" -PassThru -NoNewWindow
+            try {
+              $ready = $false
+              for ($i = 0; $i -lt 30; $i++) {
+                try {
+                  $st = Invoke-RestMethod -Uri "http://127.0.0.1:43199/api/status" -TimeoutSec 2
+                  if ($st.agentVersion) { $ready = $true; break }
+                } catch {}
+                Start-Sleep -Milliseconds 250
+              }
+              if (-not $ready) { throw "Windows packaged binary failed headless launch smoke check" }
+              Write-Host "Windows packaged binary runtime + launch smoke PASSED"
+            } finally {
+              if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+            }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-${{ matrix.goarch }}
@@ -343,6 +427,39 @@ jobs:
           Categories=Graphics;
           EOF
           dpkg-deb --build pkg "dist/PhotoDew-Agent-linux-${{ matrix.goarch }}.deb"
+      - name: Post-packaging Linux launch & runtime smoke check (${{ matrix.goarch }})
+        run: |
+          set -euo pipefail
+          DEB_PATH="dist/PhotoDew-Agent-linux-${{ matrix.goarch }}.deb"
+          TAR_PATH="dist/PhotoDew-Agent-linux-${{ matrix.goarch }}.tar.gz"
+          dpkg-deb -I "$DEB_PATH" | grep -q 'libgtk-3-0'
+          dpkg-deb -I "$DEB_PATH" | grep -q 'libwebkit2gtk-4.1-0'
+          SMOKE_DIR="$(mktemp -d)"
+          tar -xzf "$TAR_PATH" -C "$SMOKE_DIR"
+          "$SMOKE_DIR/photodew-agent" version
+          "$SMOKE_DIR/photodew-agent" check-runtime
+          SMOKE_HOME="$SMOKE_DIR/home"
+          mkdir -p "$SMOKE_HOME"
+          HOME="$SMOKE_HOME" "$SMOKE_DIR/photodew-agent" --headless --port 43199 >"$SMOKE_DIR/agent.log" 2>&1 &
+          SMOKE_PID=$!
+          READY=0
+          for i in $(seq 1 30); do
+            if curl -fsS "http://127.0.0.1:43199/api/status" | grep -q '"agentVersion"'; then
+              READY=1
+              break
+            fi
+            sleep 0.25
+          done
+          kill "$SMOKE_PID" 2>/dev/null || true
+          wait "$SMOKE_PID" 2>/dev/null || true
+          if [ "$READY" != "1" ]; then
+            echo "::error::Linux packaged binary failed headless launch smoke check"
+            cat "$SMOKE_DIR/agent.log"
+            rm -rf "$SMOKE_DIR"
+            exit 1
+          fi
+          rm -rf "$SMOKE_DIR"
+          echo "Linux packaged binary runtime + launch smoke PASSED"
       - uses: actions/upload-artifact@v4
         with:
           name: linux-${{ matrix.goarch }}

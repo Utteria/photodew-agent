@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -57,6 +58,7 @@ type Manager struct {
 	mu               sync.RWMutex
 	installMu        sync.Mutex
 	mirrorBase       string
+	overrideErr      error
 	installRoot      string
 	recordPath       string
 	client           *http.Client
@@ -65,6 +67,29 @@ type Manager struct {
 	cachedOfficial   []OfficialFont
 	cachedOfficialAt time.Time
 	installed        map[string]InstalledRecord
+}
+
+func validateLoopbackOverrideURL(raw string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return "", fmt.Errorf("invalid loopback mirror URL: %w", err)
+	}
+	if !strings.EqualFold(u.Scheme, "http") {
+		return "", fmt.Errorf("loopback mirror override requires http scheme, got %q", u.Scheme)
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", errors.New("loopback mirror override must not include userinfo, query, or fragment")
+	}
+	host := strings.ToLower(u.Hostname())
+	if host != "127.0.0.1" && host != "localhost" {
+		return "", fmt.Errorf("loopback mirror override rejected non-loopback host %q", host)
+	}
+	portStr := u.Port()
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port <= 0 || port > 65535 {
+		return "", fmt.Errorf("loopback mirror override requires explicit valid port, got %q", portStr)
+	}
+	return strings.TrimRight(u.String(), "/"), nil
 }
 
 func defaultInstallRoot() string {
@@ -91,11 +116,23 @@ func defaultRecordPath() string {
 }
 
 func NewManager(mirrorBase string) *Manager {
-	if strings.TrimSpace(mirrorBase) == "" {
-		mirrorBase = DefaultMirrorBase
+	trimmed := strings.TrimRight(strings.TrimSpace(mirrorBase), "/")
+	if trimmed == "" {
+		trimmed = DefaultMirrorBase
+	}
+	var overrideErr error
+	if trimmed == DefaultMirrorBase {
+		if envURL := strings.TrimSpace(os.Getenv("PHOTODEW_CATALOG_MIRROR_URL")); envURL != "" {
+			if validated, err := validateLoopbackOverrideURL(envURL); err != nil {
+				overrideErr = fmt.Errorf("PHOTODEW_CATALOG_MIRROR_URL: %w", err)
+			} else {
+				trimmed = validated
+			}
+		}
 	}
 	m := &Manager{
-		mirrorBase:  strings.TrimRight(mirrorBase, "/"),
+		mirrorBase:  trimmed,
+		overrideErr: overrideErr,
 		installRoot: defaultInstallRoot(),
 		recordPath:  defaultRecordPath(),
 		client:      &http.Client{Timeout: 45 * time.Second},
@@ -163,6 +200,9 @@ func (m *Manager) InstalledIDs() []string {
 }
 
 func (m *Manager) FetchCatalog(force bool) (*CatalogResponse, error) {
+	if m.overrideErr != nil {
+		return nil, m.overrideErr
+	}
 	m.mu.RLock()
 	if !force && m.cached != nil && time.Since(m.cachedAt) < 6*time.Hour {
 		c := m.cached
@@ -196,6 +236,9 @@ func (m *Manager) FetchCatalog(force bool) (*CatalogResponse, error) {
 // FetchOfficialFonts fetches the cloud-updated Tier-2 Official Commercial-Free directory
 // from mirrorBase/official.json, falling back gracefully to CuratedOfficialFonts() when offline.
 func (m *Manager) FetchOfficialFonts(force bool) []OfficialFont {
+	if m.overrideErr != nil {
+		return CuratedOfficialFonts()
+	}
 	m.mu.RLock()
 	if !force && len(m.cachedOfficial) > 0 && time.Since(m.cachedOfficialAt) < 6*time.Hour {
 		out := make([]OfficialFont, len(m.cachedOfficial))
@@ -253,6 +296,9 @@ func pickInstallWeights(weights []int) []int {
 }
 
 func (m *Manager) Install(id string) (InstalledRecord, error) {
+	if m.overrideErr != nil {
+		return InstalledRecord{}, m.overrideErr
+	}
 	id = strings.TrimSpace(id)
 	if !safeIDPattern.MatchString(id) {
 		return InstalledRecord{}, errors.New("invalid font id")
