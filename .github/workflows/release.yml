@@ -2,11 +2,8 @@ name: Build & Release Installers (macOS / Windows / Linux)
 
 on:
   push:
-    branches:
-      - main
     tags:
       - 'v*'
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -259,8 +256,11 @@ jobs:
           GOOS: windows
           GOARCH: ${{ matrix.goarch }}
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           go build -tags production -trimpath -ldflags="-H windowsgui -s -w" -o "dist/photodew-agent.exe" ./cmd/photodew-agent
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $ortVer = "1.23.1"
           $ortArch = if ("${{ matrix.goarch }}" -eq "amd64") { "x64" } else { "arm64" }
           $ortSha256 = if ("${{ matrix.goarch }}" -eq "amd64") { "d57817ee1e1aec8a7b4973ded0536f9be19ce0aa2152ff06a07952ed44790ed7" } else { "1890c8b84791d796c49c4a615d0b746c0272fcca64da6be03d03952c2c1a495e" }
@@ -306,9 +306,12 @@ jobs:
           "@
           Set-Content -Path installer.iss -Value $iss -Encoding UTF8
           iscc installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Post-packaging Windows smoke check (${{ matrix.goarch }})
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           $zipPath = "dist/PhotoDew-Agent-windows-${{ matrix.goarch }}-portable.zip"
           $setupPath = "dist/PhotoDew-Agent-windows-${{ matrix.goarch }}-setup.exe"
           if (-not (Test-Path $zipPath) -or -not (Test-Path $setupPath)) {
@@ -324,9 +327,8 @@ jobs:
           }
           if ("${{ matrix.goarch }}" -eq "amd64") {
             $rtProc = Start-Process -FilePath $exe -ArgumentList "check-runtime" -Wait -PassThru -NoNewWindow
-            if ($rtProc.ExitCode -ne 0) {
-              throw "Windows packaged check-runtime failed with exit code $($rtProc.ExitCode)"
-            }
+            $LASTEXITCODE = $rtProc.ExitCode
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             $proc = Start-Process -FilePath $exe -ArgumentList "--headless", "--port", "43199" -PassThru -NoNewWindow
             try {
               $ready = $false
