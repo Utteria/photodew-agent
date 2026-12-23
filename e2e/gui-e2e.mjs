@@ -664,7 +664,7 @@ async function run() {
   const fixtureBase = fixture.baseUrl;
 
   const agentLogsRef = { value: '' };
-  child = spawn(BIN, ['--headless', '--port', String(PORT)], {
+  child = spawn(BIN, ['--daemon', '--port', String(PORT)], {
     env: {
       ...process.env,
       HOME: sandboxHome,
@@ -724,11 +724,13 @@ async function run() {
     // 1. Overview journey + Updater tampered-checksum fail-closed UI verification
     await page.goto(`${BASE_URL}/`, { waitUntil: 'networkidle' });
     await page.waitForFunction(() => {
-      const tok = document.getElementById('pairing-token')?.textContent || '';
-      return tok.length >= 16 && tok !== 'loading…';
+      const tok = (document.getElementById('pairing-token')?.textContent || '').trim();
+      return /^[0-9a-f]{16,}$/i.test(tok);
     });
-    const endpoint = await page.textContent('#stat-endpoint');
-    assert.equal(endpoint, BASE_URL, 'endpoint should match running loopback address');
+    const connStatus = (await page.textContent('#stat-endpoint'))?.trim() || '';
+    assert(connStatus.length > 0 && !connStatus.includes('127.0.0.1'), `connection status should be human-friendly, got: ${connStatus}`);
+    const statusJson = await (await fetch(`${BASE_URL}/api/status`)).json();
+    assert.equal(statusJson.endpoint, BASE_URL, '/api/status endpoint should match running loopback address');
     await page.click('#copy-token-btn');
 
     // Trigger manual update check against local fixture server -> v9.9.9 available
@@ -779,6 +781,10 @@ async function run() {
 
     await page.selectOption('#locale-select', 'ar');
     assert.equal(await page.getAttribute('html', 'dir'), 'rtl', 'Arabic must switch document to RTL');
+    await assertNoLayoutOverflow(page, 'rtl-ar-overview');
+    if (process.env.E2E_SCREENSHOT_DIR) {
+      await page.screenshot({ path: path.join(process.env.E2E_SCREENSHOT_DIR, 'rtl-ar-overview.png') });
+    }
     await page.selectOption('#locale-select', 'ja');
     assert.equal(await page.getAttribute('html', 'dir'), 'ltr', 'Japanese must be LTR');
     const jaCatalogTitle = await page.textContent('#tab-catalog h1');

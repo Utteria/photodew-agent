@@ -28,7 +28,7 @@
   - Additive optional fields, new optional RPC methods gated behind a new capability ID, and additional error codes remain backward-compatible within `v1`.
   - Breaking wire changes require a new `spec/contract-v2/` directory and `protocolVersion: 2`.
 - **Agent version**: Go Agent `v0.7.5` implements `protocolVersion: 1`.
-- **Strict Capability Gating (Q1)**:
+- **Strict Capability Gating**:
   - Go Agent `v0.7.5` advertises **only** its implemented capabilities in `agent.hello`:
     - `fonts`
     - `icc`
@@ -36,11 +36,6 @@
     - `workspace`
     - `models`
     - `ml`
-  - Go Agent `v0.7.5` explicitly does **NOT** advertise v0.8.0+ capabilities:
-    - `ml.v2` (8-model catalog, `Content-Type: image/x-mask-u8` mask upload, extended inference parameters)
-    - `fonts.metrics`
-    - `fonts.preview`
-    - `entitlement`
   - Clients MUST inspect `result.capabilities` from `agent.hello` (requiring `available === true`) before invoking capability-specific RPC methods or binary endpoints. Clients MUST NOT call unadvertised methods or send unsupported artifact MIME types.
 
 ## Security & Wire Conventions
@@ -54,7 +49,6 @@
 - Token headers accepted by the Agent:
   - `Authorization: Bearer <token>`
   - `X-PhotoDew-Token: <token>`
-  - `X-Photoia-Token: <token>` (legacy alias)
   - `?token=<token>` query parameter (supported for browser `EventSource` SSE `/events`)
 - Unauthenticated read-only RPC methods: `agent.hello`, `agent.pair`, `agent.ping`, `agent.fonts.list`, `agent.fonts.refresh`, `agent.icc.list`, `agent.icc.refresh`, `agent.models.list`.
 - Token-authenticated RPC methods: `agent.unpair`, `agent.assets.list`, `agent.assets.refresh`, `agent.workspace.{roots,list,read,write,versions,restore}`, `agent.models.{download,remove}`, `agent.model.{infer,cancel}`, `agent.jobs.get`.

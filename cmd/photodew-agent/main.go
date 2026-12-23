@@ -59,16 +59,16 @@ func main() {
 	}
 
 	fs := flag.NewFlagSet("photodew-agent", flag.ExitOnError)
-	port := fs.Int("port", 43123, "Loopback port to listen on (127.0.0.1 only)")
-	token := fs.String("token", "", "Optional fixed pairing token (random if omitted)")
-	headless := fs.Bool("headless", false, "Run headless daemon without desktop window")
+	port := fs.Int("port", 43123, "Local port to listen on (127.0.0.1 only)")
+	token := fs.String("token", "", "Optional fixed connection code (random if omitted)")
+	daemon := fs.Bool("daemon", false, "Run background service without desktop window")
 	extraDirs := fs.String("font-dirs", "", "Comma-separated extra font directories")
 	allowDevOrigins := fs.Bool("allow-dev-origins", false, "Allow local http://localhost and http://127.0.0.1 origins for development")
 
 	args := os.Args[1:]
 	if len(args) > 0 && args[0] == "serve" {
 		args = args[1:]
-		*headless = true
+		*daemon = true
 	}
 	_ = fs.Parse(args)
 
@@ -115,7 +115,7 @@ func main() {
 		}
 	}
 
-	if *headless {
+	if *daemon {
 		serveErr := make(chan error, 1)
 		go func() {
 			serveErr <- httpSrv.Serve(ln)

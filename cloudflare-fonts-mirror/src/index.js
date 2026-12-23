@@ -226,12 +226,12 @@ export const ALLOWED_RUNTIMES = Object.freeze({
 // Authoritative pinned v0.7.5 ONNX models matching internal/models/models.go.
 export const MODEL_SPECS = Object.freeze({
   'u2netp.onnx': Object.freeze({
-    url: 'https://mltest.utteria.com/models/u2netp.onnx',
+    url: 'https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx',
     sha256: '309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8',
     bytes: 4_574_861,
   }),
   'silueta.onnx': Object.freeze({
-    url: 'https://mltest.utteria.com/models/silueta.onnx',
+    url: 'https://github.com/danielgatis/rembg/releases/download/v0.0.0/silueta.onnx',
     sha256: '75da6c8d2f8096ec743d071951be73b4a8bc7b3e51d9a6625d63644f90ffeedb',
     bytes: 44_173_029,
   }),
@@ -339,7 +339,7 @@ async function putEdgeCache(request, ctx, cacheKeyUrl, response) {
   if (!cache) return;
   if (response.status !== 200) return;
   if (response.headers.has('Content-Range')) return;
-  if (response.headers.get('X-Cache') === 'BYPASS') return;
+  if (response.headers.get('X-Cache') === 'DIRECT') return;
   const cc = (response.headers.get('Cache-Control') || '').toLowerCase();
   if (cc.includes('no-store') || cc.includes('private')) return;
 
@@ -839,7 +839,7 @@ async function handlePreviewWoff2(request, env, ctx, id, url) {
         status: 200,
         stream: fontRes.body,
         streamClaimed: false,
-        bypass: true,
+        directStream: true,
         upstreamUrl: fontUrl,
         contentType: 'font/woff2',
       };
@@ -858,7 +858,7 @@ async function handlePreviewWoff2(request, env, ctx, id, url) {
   if (result.error) {
     return { response: respond(result.error, result.status), cacheKeyUrl: null };
   }
-  if (result.bypass) {
+  if (result.directStream) {
     let stream = null;
     if (request.method === 'HEAD') {
       if (!result.streamClaimed) {
@@ -880,7 +880,7 @@ async function handlePreviewWoff2(request, env, ctx, id, url) {
       response: respond(stream, 200, {
         'Content-Type': result.contentType,
         'Cache-Control': 'no-store',
-        'X-Cache': 'BYPASS',
+        'X-Cache': 'DIRECT',
       }),
       cacheKeyUrl: null,
     };
@@ -991,7 +991,7 @@ async function fetchAndCacheUnverifiedAsset(request, env, _ctx, r2Key, upstreamU
         status: 200,
         stream: upRes.body,
         streamClaimed: false,
-        bypass: true,
+        directStream: true,
         contentType: ct,
       };
     }
@@ -1044,7 +1044,7 @@ async function fetchAndCacheUnverifiedAsset(request, env, _ctx, r2Key, upstreamU
   if (result.error) {
     return respond(result.error, result.status);
   }
-  if (result.bypass) {
+  if (result.directStream) {
     let stream = null;
     if (!result.streamClaimed) {
       result.streamClaimed = true;
@@ -1062,7 +1062,7 @@ async function fetchAndCacheUnverifiedAsset(request, env, _ctx, r2Key, upstreamU
     return respond(stream, 200, {
       'Content-Type': result.contentType,
       'Cache-Control': 'no-store',
-      'X-Cache': 'BYPASS',
+      'X-Cache': 'DIRECT',
       ...extraResponseHeaders,
     });
   }

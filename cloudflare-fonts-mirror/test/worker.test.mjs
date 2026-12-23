@@ -698,7 +698,7 @@ describe('cloudflare-fonts-mirror hardening & fault-injection suite', () => {
     stubDigestForFixture(modelBytes, EXPECTED_MODEL_SHA256['u2netp.onnx']);
 
     fetchHandler = async (url) => {
-      expect(url).toBe('https://mltest.utteria.com/models/u2netp.onnx');
+      expect(url).toBe('https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx');
       return new Response(modelBytes, {
         status: 200,
         headers: { 'Content-Length': String(modelBytes.byteLength) },
@@ -899,6 +899,7 @@ describe('cloudflare-fonts-mirror hardening & fault-injection suite', () => {
     );
     await ctx.drain();
     expect(dmgRes.status).toBe(200);
+    expect(dmgRes.headers.get('X-Cache')).toBe('DIRECT');
     expect(await dmgRes.text()).toBe('chunk-1-chunk-2-chunk-3');
 
     const prevRes = await worker.fetch(
@@ -908,6 +909,7 @@ describe('cloudflare-fonts-mirror hardening & fault-injection suite', () => {
     );
     await ctx.drain();
     expect(prevRes.status).toBe(200);
+    expect(prevRes.headers.get('X-Cache')).toBe('DIRECT');
     expect(await prevRes.text()).toBe('woff2-part-a-woff2-part-b');
 
     // Oversized (> 200 MiB) declared Content-Length also bypasses R2 & streams directly
@@ -1171,7 +1173,7 @@ describe('cloudflare-fonts-mirror hardening & fault-injection suite', () => {
     });
 
     fetchHandler = async (url) => {
-      expect(url).toBe('https://mltest.utteria.com/models/silueta.onnx');
+      expect(url).toBe('https://github.com/danielgatis/rembg/releases/download/v0.0.0/silueta.onnx');
       return new Response(makeLargeStream(totalSize, MIB, 0x33), {
         status: 200,
         headers: { 'Content-Length': String(totalSize) },
@@ -1525,7 +1527,7 @@ describe('cloudflare-fonts-mirror hardening & fault-injection suite', () => {
           headers: { 'Content-Length': String(woffBytes.byteLength) },
         });
       }
-      if (url === 'https://mltest.utteria.com/models/u2netp.onnx') {
+      if (url === 'https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx') {
         binaryRequestHeaders.set('model', hdrs.get('Accept-Encoding'));
         return new Response(modelBytes, {
           status: 200,

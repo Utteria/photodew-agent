@@ -20,3 +20,10 @@
    - **Tier 1 (One-Click Install / Mirror)**: Only `SIL OFL-1.1`, `Apache-2.0`, `MIT`, `UFL-1.0`, or `CC0-1.0` fonts with verified installable `.ttf`/`.otf` binaries.
    - **Tier 2 (Official Commercial-Free)**: Never host, mirror, or proxy binaries or webfont subsets; provide metadata + official HTTPS portal link + local drag-drop / Downloads auto-detect import.
    - Local dashboard `/api/*` endpoints must stay isolated to local GUI origins (`applyLocalGUIOnly`), and external URL opening (`/api/open-url`) must allow `https://` only.
+
+4. **Permanent Copy Compliance Redlines & Dual CI Hard Locks (Hard Gate)**
+   - Every change MUST obey `docs/COPY-COMPLIANCE-REDLINES.md`, including:
+     - **Permanently 100% Free Forever**: Never introduce `PhotoDew Pro`, `Pro mode`, subscriptions, pricing, paywalls, activation walls, or `entitlement` references (0 hits of `entitlement` in `spec/` and `internal/`).
+     - **No forbidden jargon or false claims**: Never use `headless` (use `--daemon` / `serve`), `"Unlimited Rollback"` (disclose 30 versions / 2 GB cap + not an offsite backup), `Non-Generative`, `ONNX`, `U2-Netp`, `Silueta`, `SHA-256` (in GUI/design), `Loopback Only`, `0 Telemetry`, `Pairing Token`, `Audit Log`, `0 bytes ever uploaded`, internal domains (`mltest.utteria.com`), or deprecated emails (`hello@photodew.com`).
+     - **Anti-English-stuffing & RTL**: Zero leaked English words or parenthetical English glosses in the 35 non-English locales, zero `index.html` vs `i18n.js[en]` drift, and valid RTL arrows/directionality for `ar`, `he`, `fa`.
+   - Enforced automatically by `node scripts/check-copy-compliance.test.mjs && node scripts/check-copy-compliance.mjs` in `scripts/verify-all.sh` and `.github/workflows/ci.yml`. Never allowlist forbidden words or weaken checks.

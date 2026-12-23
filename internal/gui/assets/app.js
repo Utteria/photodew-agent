@@ -79,6 +79,14 @@ function applyLocale(locale, syncBackend = false) {
     const key = el.getAttribute('data-i18n-placeholder');
     if (key) el.setAttribute('placeholder', t(key));
   });
+  document.querySelectorAll('[data-i18n-aria-label]').forEach((el) => {
+    const key = el.getAttribute('data-i18n-aria-label');
+    if (key) el.setAttribute('aria-label', t(key));
+  });
+  if (currentToken) {
+    const tokEl = document.getElementById('pairing-token');
+    if (tokEl) tokEl.textContent = currentToken;
+  }
 
   const selectEl = document.getElementById('locale-select');
   if (selectEl && selectEl.value !== currentLocale) {
@@ -178,7 +186,8 @@ function renderCustomDirs(dirs = []) {
     const row = document.createElement('div');
     row.className = 'pd-dir-row';
     const pathEl = document.createElement('span');
-    pathEl.className = 'pd-dir-row__path pd-mono';
+    pathEl.className = 'pd-dir-row__path pd-mono pd-ltr-isolate';
+    pathEl.dir = 'ltr';
     pathEl.textContent = dir;
     pathEl.title = dir;
     const removeBtn = document.createElement('button');
@@ -189,6 +198,35 @@ function renderCustomDirs(dirs = []) {
     row.append(pathEl, removeBtn);
     listEl.appendChild(row);
   }
+}
+
+function formatActivityOrigin(origin) {
+  const raw = String(origin || '').trim();
+  if (!raw || raw === 'local' || raw === 'local-gui') return t('activityLocalOrigin');
+  return raw.replace(/^https?:\/\//i, '');
+}
+
+function formatActivityAction(method, statusCode) {
+  const m = String(method || '');
+  if (statusCode >= 403) return t('activityActionBlocked');
+  if (m === 'agent.hello' || m === 'agent.ping') return t('activityActionHandshake');
+  if (m === 'agent.pair' || m === 'agent.unpair') return t('activityActionPair');
+  if (m.startsWith('agent.fonts')) return t('activityActionFonts');
+  if (m.startsWith('agent.icc')) return t('activityActionIcc');
+  if (m.startsWith('agent.assets')) return t('activityActionAssets');
+  if (m === 'workspace.read' || m === 'agent.workspace.read' || m === 'agent.workspace.list' || m === 'agent.workspace.roots') return t('activityActionWsRead');
+  if (m === 'workspace.write' || m === 'agent.workspace.write') return t('activityActionWsWrite');
+  if (m === 'workspace.restore' || m === 'agent.workspace.restore' || m === 'agent.workspace.versions') return t('activityActionWsRestore');
+  if (m === 'models.download' || m === 'agent.models.download') return t('activityActionModelDownload');
+  if (m === 'models.remove' || m === 'agent.models.remove') return t('activityActionModelRemove');
+  if (m === 'agent.model.infer' || m.startsWith('artifacts.')) return t('activityActionCutout');
+  return t('activityActionGeneric');
+}
+
+function formatActivityStatus(code) {
+  if (code >= 403) return t('activityStatusBlocked');
+  if (code >= 400) return t('activityStatusAuth');
+  return t('activityStatusOk');
 }
 
 function renderAuditLogs(logs = []) {
@@ -208,18 +246,19 @@ function renderAuditLogs(logs = []) {
     const row = document.createElement('div');
     row.className = 'pd-audit-row';
     const tsEl = document.createElement('span');
-    tsEl.className = 'pd-audit-cell pd-mono';
+    tsEl.className = 'pd-audit-cell pd-mono pd-ltr-isolate';
+    tsEl.dir = 'ltr';
     tsEl.textContent = String(entry.timestamp || '');
     const originEl = document.createElement('span');
     originEl.className = 'pd-audit-cell';
-    originEl.textContent = String(entry.origin || 'local');
-    const methodEl = document.createElement('span');
-    methodEl.className = 'pd-audit-cell pd-mono';
-    methodEl.textContent = String(entry.method || '');
-    const statusEl = document.createElement('span');
+    originEl.textContent = formatActivityOrigin(entry.origin);
     const code = Number(entry.status || 200);
+    const methodEl = document.createElement('span');
+    methodEl.className = 'pd-audit-cell';
+    methodEl.textContent = formatActivityAction(entry.method, code);
+    const statusEl = document.createElement('span');
     statusEl.className = `pd-http-badge ${code >= 403 ? 'pd-http-403' : code >= 400 ? 'pd-http-401' : 'pd-http-200'}`;
-    statusEl.textContent = String(entry.status ?? '');
+    statusEl.textContent = formatActivityStatus(code);
     const detailEl = document.createElement('span');
     detailEl.className = 'pd-audit-cell pd-muted';
     detailEl.textContent = String(entry.detail || '');
@@ -318,7 +357,7 @@ async function loadStatus() {
     currentAgentVersion = data.agentVersion || currentAgentVersion;
     document.getElementById('agent-version').textContent = `v${data.agentVersion}`;
     renderUpdateCard(latestUpdateStatus);
-    document.getElementById('stat-endpoint').textContent = data.endpoint;
+    document.getElementById('stat-endpoint').textContent = t('statusConnected');
     document.getElementById('stat-fonts').textContent = String(data.fontCount);
     const statIccEl = document.getElementById('stat-icc');
     if (statIccEl) statIccEl.textContent = String(data.iccCount ?? 0);
@@ -391,7 +430,7 @@ function styleSortRank(style = '') {
 function groupLocalFonts(fonts) {
   const map = new Map();
   for (const f of fonts) {
-    const key = f.family || 'Unknown';
+    const key = f.family || t('fontUnknownFamily');
     let group = map.get(key);
     if (!group) {
       group = { family: key, variants: [] };
@@ -441,7 +480,9 @@ function createLocalFontCard(group, sampleText, fontSize) {
   const countTag = document.createElement('span');
   countTag.className = 'pd-catalog-tag';
   countTag.textContent =
-    group.variants.length > 1 ? `${group.variants.length} styles` : (activeVariant.style || 'Regular');
+    group.variants.length > 1
+      ? t('fontStylesCount', { count: group.variants.length })
+      : (activeVariant.style || t('fontStyleRegular'));
 
   meta.append(title, fmtTag, countTag);
   head.appendChild(meta);
@@ -460,7 +501,7 @@ function createLocalFontCard(group, sampleText, fontSize) {
       const pill = document.createElement('button');
       pill.type = 'button';
       pill.className = v.fontRef === activeVariant.fontRef ? 'pd-style-pill is-active' : 'pd-style-pill';
-      pill.textContent = v.style || 'Regular';
+      pill.textContent = v.style || t('fontStyleRegular');
       pill.addEventListener('click', () => {
         pills.querySelectorAll('.pd-style-pill').forEach((p) => p.classList.toggle('is-active', p === pill));
         fmtTag.textContent = (v.format || 'TTF').toUpperCase();
@@ -829,7 +870,7 @@ function createCatalogCard(font, sampleText, fontSize) {
   lic.textContent = font.license;
   const wTag = document.createElement('span');
   wTag.className = 'pd-catalog-tag';
-  wTag.textContent = `${(font.weights || [400]).length}w`;
+  wTag.textContent = t('fontWeightsCount', { count: (font.weights || [400]).length });
   meta.append(title, lic, wTag);
   if (isOfficial && font.foundry) {
     const fTag = document.createElement('span');
@@ -840,7 +881,7 @@ function createCatalogCard(font, sampleText, fontSize) {
   if (font.variable) {
     const vTag = document.createElement('span');
     vTag.className = 'pd-catalog-tag';
-    vTag.textContent = 'Variable';
+    vTag.textContent = t('filterVariable');
     meta.appendChild(vTag);
   }
   if (isOfficial && installed) {
@@ -1278,7 +1319,7 @@ window.addEventListener('focus', () => void pollRecentDownloads(true));
 setTimeout(() => void pollRecentDownloads(true), 1200);
 setInterval(() => void pollRecentDownloads(false), 3000);
 
-// --- Color Profiles (ICC), Local Assets & Direct-Save Workspaces (Unlimited Rollback) ---
+// --- Color Profiles (ICC), Local Assets & Direct-Save Workspaces (Local History) ---
 
 function setFeedback(id, msg, isError = false) {
   const el = document.getElementById(id);
@@ -1306,7 +1347,8 @@ function renderWorkspaceRoots(roots = []) {
     row.className = 'pd-dir-row';
     row.dataset.rootId = root.rootId;
     const pathEl = document.createElement('span');
-    pathEl.className = 'pd-dir-row__path pd-mono';
+    pathEl.className = 'pd-dir-row__path pd-mono pd-ltr-isolate';
+    pathEl.dir = 'ltr';
     pathEl.textContent = root.path;
     pathEl.title = root.path;
     const actions = document.createElement('div');
@@ -1347,7 +1389,8 @@ async function openWorkspaceFiles(root) {
       const row = document.createElement('div');
       row.className = 'pd-version-row';
       const meta = document.createElement('span');
-      meta.className = 'pd-version-row__meta pd-mono';
+      meta.className = 'pd-version-row__meta pd-mono pd-ltr-isolate';
+      meta.dir = 'ltr';
       meta.textContent = `${file.relPath} · ${t('wsVersionsCount', { count: file.versionCount || 0 })}`;
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -1360,6 +1403,18 @@ async function openWorkspaceFiles(root) {
   } catch (err) {
     setFeedback('ws-feedback', String(err.message || err), true);
   }
+}
+
+function formatVersionKind(kind) {
+  if (kind === 'autosave') return t('wsKindAutosave');
+  if (kind === 'restore') return t('wsKindRestore');
+  return t('wsKindManual');
+}
+
+function formatVersionLabel(label) {
+  if (!label) return '';
+  if (label === 'Before first PhotoDew save') return t('wsInitialBackupLabel');
+  return label;
 }
 
 async function showFileVersionHistory(rootID, relPath) {
@@ -1377,8 +1432,10 @@ async function showFileVersionHistory(rootID, relPath) {
       const row = document.createElement('div');
       row.className = 'pd-version-row';
       const meta = document.createElement('span');
-      meta.className = 'pd-version-row__meta pd-mono';
-      meta.textContent = `${v.savedAt.replace('T', ' ').slice(0, 19)} · ${v.kind}${v.label ? ` · ${v.label}` : ''} (${v.sizeBytes} B)`;
+      meta.className = 'pd-version-row__meta pd-mono pd-ltr-isolate';
+      meta.dir = 'ltr';
+      const localizedLabel = formatVersionLabel(v.label);
+      meta.textContent = `${v.savedAt.replace('T', ' ').slice(0, 19)} · ${formatVersionKind(v.kind)}${localizedLabel ? ` · ${localizedLabel}` : ''} (${v.sizeBytes} B)`;
       const restoreBtn = document.createElement('button');
       restoreBtn.type = 'button';
       restoreBtn.className = 'pd-btn pd-btn--sm pd-btn--primary';
@@ -1464,7 +1521,8 @@ function renderAssetDirs(dirs = []) {
     const row = document.createElement('div');
     row.className = 'pd-dir-row';
     const pathEl = document.createElement('span');
-    pathEl.className = 'pd-dir-row__path pd-mono';
+    pathEl.className = 'pd-dir-row__path pd-mono pd-ltr-isolate';
+    pathEl.dir = 'ltr';
     pathEl.textContent = dir;
     pathEl.title = dir;
     const delBtn = document.createElement('button');
@@ -1548,7 +1606,7 @@ function renderICCProfiles(profiles = []) {
     cs.textContent = csCode;
     const dc = document.createElement('span');
     dc.className = 'pd-catalog-tag';
-    dc.textContent = p.deviceClass || 'profile';
+    dc.textContent = p.deviceClass || t('iccDeviceProfile');
     tags.append(cs, dc);
     row.append(name, tags);
     listEl.appendChild(row);

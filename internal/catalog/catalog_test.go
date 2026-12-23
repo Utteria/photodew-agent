@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -489,6 +490,36 @@ func TestCatalogLoopbackOverrideAndFaultInjection(t *testing.T) {
 		}
 		if _, err := badMgr.FetchCatalog(true); err == nil {
 			t.Errorf("override %q: expected FetchCatalog to fail closed, got nil error", raw)
+		}
+	}
+}
+
+func TestCuratedOfficialFontsURLsAreDedicatedHTTPS(t *testing.T) {
+	fonts := CuratedOfficialFonts()
+	if len(fonts) == 0 {
+		t.Fatal("expected non-empty CuratedOfficialFonts")
+	}
+	bannedGenericHosts := map[string]bool{
+		"douyin.com":       true,
+		"www.douyin.com":   true,
+		"dingtalk.com":     true,
+		"www.dingtalk.com": true,
+	}
+	for _, f := range fonts {
+		u, err := url.Parse(f.OfficialURL)
+		if err != nil {
+			t.Fatalf("official font %s has invalid URL %q: %v", f.ID, f.OfficialURL, err)
+		}
+		if u.Scheme != "https" {
+			t.Errorf("official font %s must use https://, got %q", f.ID, f.OfficialURL)
+		}
+		host := strings.ToLower(u.Hostname())
+		if bannedGenericHosts[host] {
+			t.Errorf("official font %s must not point to generic app homepage %q", f.ID, f.OfficialURL)
+		}
+		trimmedPath := strings.Trim(u.Path, "/")
+		if trimmedPath == "" && !strings.HasPrefix(host, "fonts.") {
+			t.Errorf("official font %s points to generic root homepage %q", f.ID, f.OfficialURL)
 		}
 	}
 }
