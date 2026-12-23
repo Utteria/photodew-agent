@@ -110,7 +110,7 @@ const PAID_PRO_ENTITLEMENT_FORBIDDEN = [
 // Universal 0-hit forbidden patterns across all scanned public/UI/spec/worker/workflow files.
 const UNIVERSAL_FORBIDDEN = [
   { id: 'deprecated-email-hello', re: /hello@photodew\.com/i, label: 'deprecated hello@photodew.com email' },
-  { id: 'personal-email', re: /baoguoqiang@utteria\.com/i, label: 'personal email baoguoqiang@utteria.com' },
+  { id: 'non-role-utteria-email', re: /\b(?!support@)[a-z0-9._%+-]+@utteria\.com\b/i, label: 'non-role @utteria.com email (use support@utteria.com)' },
   { id: 'internal-test-domain', re: /mltest\.utteria\.com/i, label: 'internal test domain mltest.utteria.com' },
   { id: 'headless-jargon', re: /\bheadless\b/i, label: 'forbidden term "headless"' },
   {
