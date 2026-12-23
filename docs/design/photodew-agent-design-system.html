@@ -1728,7 +1728,7 @@ a { color: inherit; text-decoration: none; }
 .pd-icc-gray { color: var(--icc-gray-fg); background: var(--icc-gray-bg); }
 .pd-icc-lab  { color: var(--icc-lab-fg);  background: var(--icc-lab-bg); }
 
-/* 4.9 Audit Log Table */
+/* 4.9 Activity Table */
 .pd-audit-table {
   background: var(--surface);
   border: var(--w-hair) solid var(--border);
@@ -2129,11 +2129,11 @@ a { color: inherit; text-decoration: none; }
       <div class="spec-pillars">
         <div class="spec-pillar">
           <div class="spec-pillar-label">核心产品哲学</div>
-          <div class="spec-pillar-val">100% Manual · 零生成式 AI</div>
+          <div class="spec-pillar-val">本地精修 · 安全运行</div>
         </div>
         <div class="spec-pillar">
           <div class="spec-pillar-label">本机隐私边界</div>
-          <div class="spec-pillar-val mono">127.0.0.1:43123 · 0 遥测</div>
+          <div class="spec-pillar-val mono">仅本机运行 · 本地直连</div>
         </div>
         <div class="spec-pillar">
           <div class="spec-pillar-label">窗口与全球化</div>
@@ -2223,7 +2223,7 @@ a { color: inherit; text-decoration: none; }
                 </button>
                 <button type="button" class="pd-nav-item" data-nav="audit">
                   <svg class="od-icon" style="--od-icon-size: 16px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
-                  <span class="pd-nav-label" data-i18n="nav_audit">访问审计</span>
+                  <span class="pd-nav-label" data-i18n="nav_audit">活动记录</span>
                 </button>
               </nav>
 
@@ -2233,9 +2233,9 @@ a { color: inherit; text-decoration: none; }
                   <select class="pd-select" id="app-locale-select" aria-label="界面语言"></select>
                 </div>
 
-                <div class="pd-security-pill" title="仅监听 127.0.0.1:43123，零遥测、零上传">
+                <div class="pd-security-pill" title="仅在本机运行，文件不上传">
                   <span class="pd-status-dot" aria-hidden="true"></span>
-                  <span class="pd-security-text" data-i18n="security_pill">仅本机回环 · 0 遥测</span>
+                  <span class="pd-security-text" data-i18n="security_pill">仅本机运行</span>
                 </div>
 
                 <a href="#sec-prototype" class="pd-ext-link" id="open-photodew-link">
@@ -2256,7 +2256,7 @@ a { color: inherit; text-decoration: none; }
                       <span class="pd-status-dot" aria-hidden="true"></span>
                       <h3 class="pd-page-title" data-i18n="ov_title">本地资源桥接运行中</h3>
                     </div>
-                    <p class="pd-page-sub" data-i18n="ov_sub">仅监听本机回环端口，零遥测、零云端上传、零生成式 AI，所有图片与字体均保留在您的本机磁盘。</p>
+                    <p class="pd-page-sub" data-i18n="ov_sub">在本机运行，将系统字体、色彩配置与项目文件夹安全连接到浏览器中的 PhotoDew，您的文件始终保留在本机。</p>
                   </div>
                 </div>
 
@@ -2264,11 +2264,11 @@ a { color: inherit; text-decoration: none; }
                 <div class="pd-kpi-grid">
                   <div class="pd-kpi-card">
                     <div class="pd-kpi-label">
-                      <span data-i18n="kpi_endpoint">本地端点</span>
+                      <span data-i18n="kpi_endpoint">连接状态</span>
                       <span class="pd-badge pd-badge-success pd-badge-pill">在线</span>
                     </div>
-                    <div class="pd-kpi-value-endpoint" title="http://127.0.0.1:43123">http://127.0.0.1:43123</div>
-                    <div class="pd-kpi-sub">Loopback · TLS 豁免本机通道</div>
+                    <div class="pd-kpi-value-endpoint" title="已连接">已就绪 · photodew.com</div>
+                    <div class="pd-kpi-sub">本机直连 · 随时可用</div>
                   </div>
                   <div class="pd-kpi-card">
                     <div class="pd-kpi-label">
@@ -2296,19 +2296,19 @@ a { color: inherit; text-decoration: none; }
                   </div>
                 </div>
 
-                <!-- Pairing Token Card -->
+                <!-- Browser Connection Code Card -->
                 <div class="pd-surface-card">
                   <div class="pd-card-head">
                     <div class="od-stack" style="--od-gap: 2px;">
                       <div class="od-row" style="--od-gap: 8px;">
-                        <h4 class="pd-card-title" data-i18n="token_title">配对密钥</h4>
+                        <h4 class="pd-card-title" data-i18n="token_title">浏览器连接码</h4>
                         <span class="pd-badge pd-badge-accent">会话隔离</span>
                       </div>
                       <p class="pd-card-desc">在 photodew.com 首次连接本机 Agent 时粘贴此一次性会话密钥，重启后自动轮换。</p>
                     </div>
                   </div>
                   <div class="pd-token-row">
-                    <label class="sr-only" for="pairing-token-input">配对密钥</label>
+                    <label class="sr-only" for="pairing-token-input">浏览器连接码</label>
                     <input type="text" readonly class="pd-input pd-token-input" id="pairing-token-input" value="pdw_live_9f4a8c2e71b0d53e6a19f8c42b7e301d" />
                     <button type="button" class="pd-btn pd-btn-primary" id="btn-copy-token">
                       <svg class="od-icon" style="--od-icon-size: 14px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
@@ -2325,7 +2325,7 @@ a { color: inherit; text-decoration: none; }
                         <h4 class="pd-card-title" id="update-card-title">发现新版本</h4>
                         <span class="pd-badge pd-badge-accent mono" id="update-card-badge">v0.6.0 → v0.6.1</span>
                       </div>
-                      <p class="pd-card-desc" id="update-card-desc">优化多目录字体并发扫描与 ICC 色彩空间索引；下载后自动执行 SHA-256 完整性校验并安全重启。</p>
+                      <p class="pd-card-desc" id="update-card-desc">优化多目录字体并发扫描与 ICC 色彩空间索引；下载后自动完成完整性校验并安全重启。</p>
                     </div>
                     <div class="pd-update-actions" id="update-card-actions">
                       <button type="button" class="pd-btn pd-btn-ghost" id="btn-update-dismiss">忽略</button>
@@ -2476,7 +2476,7 @@ a { color: inherit; text-decoration: none; }
                 <div class="pd-page-head">
                   <div class="pd-page-head-copy">
                     <h3 class="pd-page-title" data-i18n="st_title">色彩与工作室</h3>
-                    <p class="pd-page-sub">统一管理本机直存工作区、创意素材库、离线 ONNX 抠图模型与系统 ICC 色彩配置文件。</p>
+                    <p class="pd-page-sub">统一管理本机直存工作区、创意素材库、离线抠图模型与系统 ICC 色彩配置文件。</p>
                   </div>
                 </div>
 
@@ -2509,8 +2509,8 @@ a { color: inherit; text-decoration: none; }
                   <div class="pd-well">
                     <div class="pd-card-head" style="margin-block-end: 8px;">
                       <div class="od-row" style="--od-gap: 8px;">
-                        <h4 class="pd-card-title">直接保存工作区（无限级版本回滚）</h4>
-                        <span class="pd-badge pd-badge-accent">令牌保护</span>
+                        <h4 class="pd-card-title">直接保存工作区（单文件最多保留 30 个近期历史版本）</h4>
+                        <span class="pd-badge pd-badge-accent">连接码保护</span>
                       </div>
                       <button type="button" class="pd-btn pd-btn-sm" id="btn-ws-pick">+ 选择本地文件夹</button>
                     </div>
@@ -2573,9 +2573,9 @@ a { color: inherit; text-decoration: none; }
                     <div class="od-stack" style="--od-gap: 4px; flex: 1 1 0; min-inline-size: 0;">
                       <div class="od-row" style="--od-gap: 8px; flex-wrap: wrap;">
                         <strong style="color: var(--fg); font-size: 13px;">离线抠图模型（可选）</strong>
-                        <span class="pd-badge pd-badge-accent">非生成式 · 纯本地</span>
+                        <span class="pd-badge pd-badge-accent">本地离线</span>
                       </div>
-                      <span>纯本地 ONNX 前景蒙版计算，按需下载至本机磁盘并强制校验 SHA-256；绝不上传任何图片，不包含任何生成式 AI 模型。</span>
+                      <span>按需下载到本机的离线前景抠图模型，下载后自动完成完整性校验；全部在本地运行，不会上传您的图片。</span>
                     </div>
                   </div>
                   <div class="od-stack" style="--od-gap: 10px;" id="models-list"></div>
@@ -2606,12 +2606,12 @@ a { color: inherit; text-decoration: none; }
                 </div>
               </section>
 
-              <!-- VIEW 5: AUDIT LOG -->
-              <section class="pd-view" id="view-audit" aria-label="访问审计" hidden>
+              <!-- VIEW 5: ACTIVITY -->
+              <section class="pd-view" id="view-audit" aria-label="活动记录" hidden>
                 <div class="pd-page-head">
                   <div class="pd-page-head-copy">
-                    <h3 class="pd-page-title" data-i18n="au_title">访问审计</h3>
-                    <p class="pd-page-sub">实时记录来自本机回环 <span class="mono">127.0.0.1:43123</span> 的全部浏览器调用与鉴权结果，仅驻留当前会话内存。</p>
+                    <h3 class="pd-page-title" data-i18n="au_title">活动记录</h3>
+                    <p class="pd-page-sub">实时记录来自 PhotoDew 的本机连接与文件活动，仅保留在当前会话中。</p>
                   </div>
                   <div class="pd-page-actions">
                     <select class="pd-select" id="audit-status-filter" aria-label="按 HTTP 状态码筛选">
@@ -2635,7 +2635,7 @@ a { color: inherit; text-decoration: none; }
                   <div id="audit-list"></div>
                 </div>
                 <div class="pd-empty" id="audit-empty" hidden>
-                  <div class="pd-empty-title">暂无回环访问记录</div>
+                  <div class="pd-empty-title">暂无活动记录</div>
                   <div class="pd-empty-desc">当 photodew.com 连接本机 Agent 读取字体、ICC 配置文件或保存工作区时，所有请求将实时展示在此处。</div>
                   <button type="button" class="pd-btn pd-btn-sm pd-btn-subtle" id="btn-audit-restore" style="margin-block-start: 6px;">加载示例审计记录</button>
                 </div>
@@ -2801,7 +2801,7 @@ a { color: inherit; text-decoration: none; }
               <td><span class="swatch-cell"><span class="swatch-chip" style="background:#16794B;"></span><span class="mono">#16794B · oklch(51.0% 0.114 157.1)</span></span></td>
               <td><span class="swatch-cell"><span class="swatch-chip" style="background:#3FB950;"></span><span class="mono">#3FB950 · oklch(69.5% 0.181 145.6)</span></span></td>
               <td class="mono">5.43:1 / 6.49:1</td>
-              <td>回环在线状态点、模型已就绪、HTTP 200 放行</td>
+              <td>在线状态点、模型已就绪、HTTP 200 放行</td>
             </tr>
             <tr>
               <td class="mono">--danger</td>
@@ -2919,7 +2919,7 @@ a { color: inherit; text-decoration: none; }
                   <div class="pd-nav-item"><svg class="od-icon" style="--od-icon-size:15px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/></svg><span class="pd-nav-label">色彩与工作室</span></div>
                 </div>
                 <div class="pd-sidebar-footer" style="margin-block-start: 10px;">
-                  <div class="pd-security-pill"><span class="pd-status-dot"></span><span class="pd-security-text">仅本机回环 · 0 遥测</span></div>
+                  <div class="pd-security-pill"><span class="pd-status-dot"></span><span class="pd-security-text">仅本机运行</span></div>
                   <div class="pd-ext-link"><span>打开 photodew.com</span><span class="mono">↗</span></div>
                 </div>
               </div>
@@ -2939,7 +2939,7 @@ a { color: inherit; text-decoration: none; }
                   <div class="pd-nav-item"><svg class="od-icon" style="--od-icon-size:15px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/></svg><span class="pd-nav-label">色彩与工作室</span></div>
                 </div>
                 <div class="pd-sidebar-footer" style="margin-block-start: 10px;">
-                  <div class="pd-security-pill"><span class="pd-status-dot"></span><span class="pd-security-text">仅本机回环 · 0 遥测</span></div>
+                  <div class="pd-security-pill"><span class="pd-status-dot"></span><span class="pd-security-text">仅本机运行</span></div>
                   <div class="pd-ext-link"><span>打开 photodew.com</span><span class="mono">↗</span></div>
                 </div>
               </div>
@@ -2948,10 +2948,10 @@ a { color: inherit; text-decoration: none; }
         </div>
       </article>
 
-      <!-- Specimen 2: Overview KPI & Pairing Token -->
+      <!-- Specimen 2: Overview KPI & Browser Connection Code -->
       <article class="specimen-block">
         <div class="specimen-head">
-          <h3 class="specimen-title">3.2 概览指标卡与配对密钥卡（KPI Cards &amp; Pairing Token）</h3>
+          <h3 class="specimen-title">3.2 概览指标卡与浏览器连接码卡（KPI Cards &amp; Connection Code）</h3>
           <div class="specimen-metrics">
             <span class="metric-tag">Pad: 14pt × 16pt · R: 12pt</span>
             <span class="metric-tag">KPI Val: 22pt tabular-nums</span>
@@ -2963,8 +2963,8 @@ a { color: inherit; text-decoration: none; }
             <span class="specimen-pane-tag">Light · Warm Gallery</span>
             <div style="display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px;">
               <div class="pd-kpi-card">
-                <div class="pd-kpi-label"><span>本地端点</span><span class="pd-badge pd-badge-success pd-badge-pill">在线</span></div>
-                <div class="pd-kpi-value-endpoint">http://127.0.0.1:43123</div>
+                <div class="pd-kpi-label"><span>连接状态</span><span class="pd-badge pd-badge-success pd-badge-pill">在线</span></div>
+                <div class="pd-kpi-value-endpoint">已就绪 · photodew.com</div>
               </div>
               <div class="pd-kpi-card">
                 <div class="pd-kpi-label"><span>已扫描本机字体</span></div>
@@ -2972,7 +2972,7 @@ a { color: inherit; text-decoration: none; }
               </div>
             </div>
             <div class="pd-surface-card">
-              <div class="od-row" style="margin-block-end: 8px;"><span class="pd-card-title">配对密钥</span><span class="pd-badge pd-badge-accent">会话隔离</span></div>
+              <div class="od-row" style="margin-block-end: 8px;"><span class="pd-card-title">浏览器连接码</span><span class="pd-badge pd-badge-accent">会话隔离</span></div>
               <div class="pd-token-row">
                 <input type="text" readonly class="pd-input pd-token-input" value="pdw_live_9f4a8c2e71b0d53e..." aria-label="浅色密钥示例" />
                 <span class="pd-btn pd-btn-primary">已复制 ✓</span>
@@ -2983,8 +2983,8 @@ a { color: inherit; text-decoration: none; }
             <span class="specimen-pane-tag">Dark · Darkroom</span>
             <div style="display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px;">
               <div class="pd-kpi-card">
-                <div class="pd-kpi-label"><span>本地端点</span><span class="pd-badge pd-badge-success pd-badge-pill">在线</span></div>
-                <div class="pd-kpi-value-endpoint">http://127.0.0.1:43123</div>
+                <div class="pd-kpi-label"><span>连接状态</span><span class="pd-badge pd-badge-success pd-badge-pill">在线</span></div>
+                <div class="pd-kpi-value-endpoint">已就绪 · photodew.com</div>
               </div>
               <div class="pd-kpi-card">
                 <div class="pd-kpi-label"><span>已扫描本机字体</span></div>
@@ -2992,7 +2992,7 @@ a { color: inherit; text-decoration: none; }
               </div>
             </div>
             <div class="pd-surface-card">
-              <div class="od-row" style="margin-block-end: 8px;"><span class="pd-card-title">配对密钥</span><span class="pd-badge pd-badge-accent">会话隔离</span></div>
+              <div class="od-row" style="margin-block-end: 8px;"><span class="pd-card-title">浏览器连接码</span><span class="pd-badge pd-badge-accent">会话隔离</span></div>
               <div class="pd-token-row">
                 <input type="text" readonly class="pd-input pd-token-input" value="pdw_live_9f4a8c2e71b0d53e..." aria-label="深色密钥示例" />
                 <span class="pd-btn pd-btn-primary">已复制 ✓</span>
@@ -3028,7 +3028,7 @@ a { color: inherit; text-decoration: none; }
               <div class="pd-update-main">
                 <div class="pd-update-info">
                   <div class="pd-update-head"><span class="pd-card-title">发现新版本</span><span class="pd-badge pd-badge-accent mono">v0.6.0 → v0.6.1</span></div>
-                  <p class="pd-card-desc">自动执行 SHA-256 校验并安全重启</p>
+                  <p class="pd-card-desc">自动完成完整性校验并安全重启</p>
                 </div>
                 <div class="pd-update-actions"><span class="pd-btn pd-btn-ghost">忽略</span><span class="pd-btn pd-btn-primary">更新并重启</span></div>
               </div>
@@ -3038,7 +3038,7 @@ a { color: inherit; text-decoration: none; }
                 <div class="pd-update-info">
                   <div class="pd-update-head"><span class="pd-card-title">发现新版本</span><span class="pd-badge pd-badge-accent mono">v0.6.0 → v0.6.1</span></div>
                 </div>
-                <span class="pd-badge pd-badge-accent mono">校验 SHA-256</span>
+                <span class="pd-badge pd-badge-accent mono">正在校验</span>
               </div>
               <div class="pd-update-progress">
                 <div class="pd-update-progress-meta"><span>正在校验完整性摘要…</span><span class="mono">84%</span></div>
@@ -3061,7 +3061,7 @@ a { color: inherit; text-decoration: none; }
               <div class="pd-update-main">
                 <div class="pd-update-info">
                   <div class="pd-update-head"><span class="pd-card-title">发现新版本</span><span class="pd-badge pd-badge-accent mono">v0.6.0 → v0.6.1</span></div>
-                  <p class="pd-card-desc">自动执行 SHA-256 校验并安全重启</p>
+                  <p class="pd-card-desc">自动完成完整性校验并安全重启</p>
                 </div>
                 <div class="pd-update-actions"><span class="pd-btn pd-btn-ghost">忽略</span><span class="pd-btn pd-btn-primary">更新并重启</span></div>
               </div>
@@ -3071,7 +3071,7 @@ a { color: inherit; text-decoration: none; }
                 <div class="pd-update-info">
                   <div class="pd-update-head"><span class="pd-card-title">发现新版本</span><span class="pd-badge pd-badge-accent mono">v0.6.0 → v0.6.1</span></div>
                 </div>
-                <span class="pd-badge pd-badge-accent mono">校验 SHA-256</span>
+                <span class="pd-badge pd-badge-accent mono">正在校验</span>
               </div>
               <div class="pd-update-progress">
                 <div class="pd-update-progress-meta"><span>正在校验完整性摘要…</span><span class="mono">84%</span></div>
@@ -3204,7 +3204,7 @@ a { color: inherit; text-decoration: none; }
       <!-- Specimen 6: Workspace Version Timeline -->
       <article class="specimen-block">
         <div class="specimen-head">
-          <h3 class="specimen-title">3.6 工作区直存与 SHA-256 不可变版本时间线</h3>
+          <h3 class="specimen-title">3.6 工作区直存与本地历史版本时间线</h3>
           <div class="specimen-metrics">
             <span class="metric-tag">Rail: 1.5pt · Node: 7pt</span>
             <span class="metric-tag">Expand: 180ms ease-emph</span>
@@ -3272,7 +3272,7 @@ a { color: inherit; text-decoration: none; }
         <div class="specimen-head">
           <h3 class="specimen-title">3.7 离线抠图模型 4 态完整标本（未下载 / 下载中 / 已就绪 / 校验失败）</h3>
           <div class="specimen-metrics">
-            <span class="metric-tag">ONNX Local · Non-Generative</span>
+            <span class="metric-tag">Local Offline</span>
             <span class="metric-tag">Progress Tick: 150ms ease-std</span>
           </div>
         </div>
@@ -3282,14 +3282,14 @@ a { color: inherit; text-decoration: none; }
             <!-- 1 Not Downloaded -->
             <div class="pd-model-card">
               <div class="pd-model-top">
-                <div class="pd-model-info"><div class="pd-model-title-row"><span class="pd-model-name">高精度抠图 (silueta)</span><span class="pd-badge">Quality</span><span class="pd-badge mono">42.1 MB</span></div><span class="pd-model-meta">Apache-2.0 · 精细发丝与透明边缘前景蒙版</span></div>
+                <div class="pd-model-info"><div class="pd-model-title-row"><span class="pd-model-name">高精度抠图</span><span class="pd-badge">Quality</span><span class="pd-badge mono">42.1 MB</span></div><span class="pd-model-meta">Apache-2.0 · 精细发丝与透明边缘前景蒙版</span></div>
                 <span class="pd-btn pd-btn-sm pd-btn-primary">下载</span>
               </div>
             </div>
             <!-- 2 Downloading -->
             <div class="pd-model-card">
               <div class="pd-model-top">
-                <div class="pd-model-info"><div class="pd-model-title-row"><span class="pd-model-name">高精度抠图 (silueta)</span><span class="pd-badge pd-badge-accent mono">下载中 62%</span></div></div>
+                <div class="pd-model-info"><div class="pd-model-title-row"><span class="pd-model-name">高精度抠图</span><span class="pd-badge pd-badge-accent mono">下载中 62%</span></div></div>
                 <span class="pd-btn pd-btn-sm">取消</span>
               </div>
               <div class="pd-progress-track"><div class="pd-progress-fill" style="width: 62%;"></div></div>
@@ -3297,14 +3297,14 @@ a { color: inherit; text-decoration: none; }
             <!-- 3 Ready -->
             <div class="pd-model-card">
               <div class="pd-model-top">
-                <div class="pd-model-info"><div class="pd-model-title-row"><span class="pd-model-name">轻量快速抠图 (u2netp)</span><span class="pd-badge pd-badge-success">已就绪</span><span class="pd-badge mono">4.4 MB</span></div><span class="pd-model-meta">Fast · Apache-2.0 · 已完成 SHA-256 校验</span></div>
+                <div class="pd-model-info"><div class="pd-model-title-row"><span class="pd-model-name">轻量快速抠图</span><span class="pd-badge pd-badge-success">已就绪</span><span class="pd-badge mono">4.4 MB</span></div><span class="pd-model-meta">Fast · Apache-2.0 · 已完成完整性校验</span></div>
                 <span class="pd-btn pd-btn-sm pd-btn-danger-ghost">删除</span>
               </div>
             </div>
             <!-- 4 Error -->
             <div class="pd-model-card is-error">
               <div class="pd-model-top">
-                <div class="pd-model-info"><div class="pd-model-title-row"><span class="pd-model-name">高精度抠图 (silueta)</span><span class="pd-badge pd-badge-danger">校验失败</span></div><span class="pd-model-error-bar">SHA-256 摘要不匹配，已自动清理损坏临时文件</span></div>
+                <div class="pd-model-info"><div class="pd-model-title-row"><span class="pd-model-name">高精度抠图</span><span class="pd-badge pd-badge-danger">校验失败</span></div><span class="pd-model-error-bar">安装包完整性校验未通过，已自动清理损坏的临时文件</span></div>
                 <span class="pd-btn pd-btn-sm pd-btn-primary">重试</span>
               </div>
             </div>
@@ -3313,26 +3313,26 @@ a { color: inherit; text-decoration: none; }
             <span class="specimen-pane-tag">Dark · 4 Complete States</span>
             <div class="pd-model-card">
               <div class="pd-model-top">
-                <div class="pd-model-info"><div class="pd-model-title-row"><span class="pd-model-name">高精度抠图 (silueta)</span><span class="pd-badge">Quality</span><span class="pd-badge mono">42.1 MB</span></div><span class="pd-model-meta">Apache-2.0 · 精细发丝与透明边缘前景蒙版</span></div>
+                <div class="pd-model-info"><div class="pd-model-title-row"><span class="pd-model-name">高精度抠图</span><span class="pd-badge">Quality</span><span class="pd-badge mono">42.1 MB</span></div><span class="pd-model-meta">Apache-2.0 · 精细发丝与透明边缘前景蒙版</span></div>
                 <span class="pd-btn pd-btn-sm pd-btn-primary">下载</span>
               </div>
             </div>
             <div class="pd-model-card">
               <div class="pd-model-top">
-                <div class="pd-model-info"><div class="pd-model-title-row"><span class="pd-model-name">高精度抠图 (silueta)</span><span class="pd-badge pd-badge-accent mono">下载中 62%</span></div></div>
+                <div class="pd-model-info"><div class="pd-model-title-row"><span class="pd-model-name">高精度抠图</span><span class="pd-badge pd-badge-accent mono">下载中 62%</span></div></div>
                 <span class="pd-btn pd-btn-sm">取消</span>
               </div>
               <div class="pd-progress-track"><div class="pd-progress-fill" style="width: 62%;"></div></div>
             </div>
             <div class="pd-model-card">
               <div class="pd-model-top">
-                <div class="pd-model-info"><div class="pd-model-title-row"><span class="pd-model-name">轻量快速抠图 (u2netp)</span><span class="pd-badge pd-badge-success">已就绪</span><span class="pd-badge mono">4.4 MB</span></div><span class="pd-model-meta">Fast · Apache-2.0 · 已完成 SHA-256 校验</span></div>
+                <div class="pd-model-info"><div class="pd-model-title-row"><span class="pd-model-name">轻量快速抠图</span><span class="pd-badge pd-badge-success">已就绪</span><span class="pd-badge mono">4.4 MB</span></div><span class="pd-model-meta">Fast · Apache-2.0 · 已完成完整性校验</span></div>
                 <span class="pd-btn pd-btn-sm pd-btn-danger-ghost">删除</span>
               </div>
             </div>
             <div class="pd-model-card is-error">
               <div class="pd-model-top">
-                <div class="pd-model-info"><div class="pd-model-title-row"><span class="pd-model-name">高精度抠图 (silueta)</span><span class="pd-badge pd-badge-danger">校验失败</span></div><span class="pd-model-error-bar">SHA-256 摘要不匹配，已自动清理损坏临时文件</span></div>
+                <div class="pd-model-info"><div class="pd-model-title-row"><span class="pd-model-name">高精度抠图</span><span class="pd-badge pd-badge-danger">校验失败</span></div><span class="pd-model-error-bar">安装包完整性校验未通过，已自动清理损坏的临时文件</span></div>
                 <span class="pd-btn pd-btn-sm pd-btn-primary">重试</span>
               </div>
             </div>
@@ -3371,10 +3371,10 @@ a { color: inherit; text-decoration: none; }
         </div>
       </article>
 
-      <!-- Specimen 9: Audit Log Rows -->
+      <!-- Specimen 9: Activity Rows -->
       <article class="specimen-block">
         <div class="specimen-head">
-          <h3 class="specimen-title">3.9 访问审计日志行（200 绿 / 401 橙 / 403 红 状态胶囊）</h3>
+          <h3 class="specimen-title">3.9 活动记录行（200 绿 / 401 橙 / 403 红 状态胶囊）</h3>
           <div class="specimen-metrics">
             <span class="metric-tag">Row Min-H: 40pt</span>
             <span class="metric-tag">Status Pill: 44pt × 20pt · R: 999pt</span>
@@ -3459,7 +3459,7 @@ a { color: inherit; text-decoration: none; }
       <div class="diagram-grid">
         <!-- Diagram 1: Auto Update -->
         <div class="diagram-card">
-          <h3>4.1 自动更新：检查 → 下载 → SHA-256 校验 → 重启</h3>
+          <h3>4.1 自动更新：检查 → 下载 → 完整性校验 → 重启</h3>
           <p class="diagram-meta">触发：点击「更新并重启」或「检查更新」 · 高亮边框过渡 150ms ease-standard</p>
           <svg class="diagram-svg" viewBox="0 0 540 190" role="img" aria-label="自动更新状态机时序图">
             <defs>
@@ -3480,7 +3480,7 @@ a { color: inherit; text-decoration: none; }
             <text x="189" y="76" text-anchor="middle" fill="var(--accent)" font-size="9.5">青瓷高亮 + 圆点</text>
 
             <rect x="272" y="42" width="112" height="44" rx="8" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.2"/>
-            <text x="328" y="61" text-anchor="middle" fill="var(--fg)" font-size="11" font-weight="600">下载 &amp; SHA-256</text>
+            <text x="328" y="61" text-anchor="middle" fill="var(--fg)" font-size="11" font-weight="600">下载与校验</text>
             <text x="328" y="76" text-anchor="middle" fill="var(--muted)" font-size="9.5">6pt 进度条 150ms</text>
 
             <rect x="416" y="42" width="108" height="44" rx="8" fill="var(--success-soft)" stroke="var(--success)" stroke-width="1.2"/>
@@ -3505,7 +3505,7 @@ a { color: inherit; text-decoration: none; }
             <line x1="16" y1="164" x2="524" y2="164" stroke="var(--border-strong)" stroke-width="1"/>
             <text x="16" y="178" fill="var(--faint)" font-size="9" font-family="monospace">T+0ms 点击</text>
             <text x="190" y="178" fill="var(--faint)" font-size="9" font-family="monospace">T+150ms 展开进度区</text>
-            <text x="392" y="178" fill="var(--faint)" font-size="9" font-family="monospace">T+SHA256 验证后重启</text>
+            <text x="392" y="178" fill="var(--faint)" font-size="9" font-family="monospace">完整性验证后重启</text>
           </svg>
         </div>
 
@@ -3524,7 +3524,7 @@ a { color: inherit; text-decoration: none; }
 
             <rect x="316" y="18" width="204" height="40" rx="8" fill="var(--success-soft)" stroke="var(--success)" stroke-width="1.2"/>
             <text x="418" y="36" text-anchor="middle" fill="var(--fg)" font-size="11" font-weight="600">已就绪 (绿色徽标 + 磁盘占用)</text>
-            <text x="418" y="50" text-anchor="middle" fill="var(--success)" font-size="9.5">SHA-256 校验通过 · 可「删除」回收</text>
+            <text x="418" y="50" text-anchor="middle" fill="var(--success)" font-size="9.5">完整性校验通过 · 可「删除」回收</text>
 
             <rect x="316" y="84" width="204" height="40" rx="8" fill="var(--danger-soft)" stroke="var(--danger)" stroke-width="1.2"/>
             <text x="418" y="102" text-anchor="middle" fill="var(--fg)" font-size="11" font-weight="600">校验 / 网络失败态</text>
@@ -3583,7 +3583,7 @@ a { color: inherit; text-decoration: none; }
 
         <!-- Diagram 4: Workspace Version Expand & Rollback -->
         <div class="diagram-card">
-          <h3>4.4 工作区版本展开与不可变 SHA-256 回滚</h3>
+          <h3>4.4 工作区版本展开与本地历史版本恢复</h3>
           <p class="diagram-meta">触发：点击「历史版本」与快照行「恢复」 · 保证原快照永不覆写</p>
           <svg class="diagram-svg" viewBox="0 0 540 180" role="img" aria-label="工作区版本展开与回滚状态机">
             <rect x="16" y="46" width="104" height="46" rx="8" fill="var(--surface)" stroke="var(--border-strong)" stroke-width="1.2"/>
@@ -3596,7 +3596,7 @@ a { color: inherit; text-decoration: none; }
 
             <rect x="316" y="46" width="206" height="46" rx="8" fill="var(--pd-gold-soft)" stroke="var(--pd-gold)" stroke-width="1.3"/>
             <text x="419" y="66" text-anchor="middle" fill="var(--fg)" font-size="11" font-weight="600">点击「恢复」→ 追加新恢复点</text>
-            <text x="419" y="81" text-anchor="middle" fill="var(--pd-gold-ink)" font-size="9.5">顶部插入青瓷节点 + 新 SHA-256</text>
+            <text x="419" y="81" text-anchor="middle" fill="var(--pd-gold-ink)" font-size="9.5">顶部插入青瓷节点 + 新版本快照</text>
 
             <line x1="120" y1="69" x2="153" y2="69" stroke="var(--accent)" stroke-width="1.4" marker-end="url(#arr-teal)"/>
             <text x="137" y="60" text-anchor="middle" fill="var(--muted)" font-size="9">180ms</text>
@@ -3803,7 +3803,7 @@ a { color: inherit; text-decoration: none; }
   font-weight: 600;
 }
 
-/* Immutable SHA-256 Snapshot Timeline */
+/* Local Snapshot Timeline */
 .pd-timeline-list {
   position: relative;
   display: flex;
@@ -3875,13 +3875,13 @@ a { color: inherit; text-decoration: none; }
         &lt;button class="pd-nav-item" data-nav="local-fonts"&gt;本机字体&lt;/button&gt;
         &lt;button class="pd-nav-item" data-nav="free-fonts"&gt;免费字体库&lt;/button&gt;
         &lt;button class="pd-nav-item" data-nav="studio"&gt;色彩与工作室&lt;/button&gt;
-        &lt;button class="pd-nav-item" data-nav="audit"&gt;访问审计&lt;/button&gt;
+        &lt;button class="pd-nav-item" data-nav="audit"&gt;活动记录&lt;/button&gt;
       &lt;/nav&gt;
       &lt;div class="pd-sidebar-footer"&gt;
         &lt;select class="pd-select" id="locale-select" aria-label="界面语言"&gt;&lt;/select&gt;
         &lt;div class="pd-security-pill"&gt;
           &lt;span class="pd-status-dot"&gt;&lt;/span&gt;
-          &lt;span class="pd-security-text"&gt;仅本机回环 · 0 遥测&lt;/span&gt;
+          &lt;span class="pd-security-text"&gt;仅本机运行&lt;/span&gt;
         &lt;/div&gt;
         &lt;a class="pd-ext-link" href="https://photodew.com" target="_blank"&gt;打开 photodew.com ↗&lt;/a&gt;
       &lt;/div&gt;
@@ -3946,23 +3946,23 @@ a { color: inherit; text-decoration: none; }
 
     const I18N_DICT = {
       'zh-CN': {
-        nav_overview: '概览', nav_local_fonts: '本机字体', nav_free_fonts: '免费字体库', nav_studio: '色彩与工作室', nav_audit: '访问审计',
-        locale_label: '界面语言 (36 语种)', security_pill: '仅本机回环 · 0 遥测', open_web: '打开 photodew.com',
-        ov_title: '本地资源桥接运行中', ov_sub: '仅监听本机回环端口，零遥测、零云端上传、零生成式 AI，所有图片与字体均保留在您的本机磁盘。',
-        kpi_endpoint: '本地端点', kpi_fonts: '已扫描本机字体', kpi_icc: 'ICC 色彩配置文件', kpi_studio: '工作室文件夹',
-        token_title: '配对密钥', lf_title: '本机字体', ff_title: '免费字体库', st_title: '色彩与工作室', au_title: '访问审计'
+        nav_overview: '概览', nav_local_fonts: '本机字体', nav_free_fonts: '免费字体库', nav_studio: '色彩与工作室', nav_audit: '活动记录',
+        locale_label: '界面语言 (36 语种)', security_pill: '仅本机运行', open_web: '打开 photodew.com',
+        ov_title: '本地资源桥接运行中', ov_sub: '在本机运行，将系统字体、色彩配置与项目文件夹安全连接到浏览器中的 PhotoDew，您的文件始终保留在本机。',
+        kpi_endpoint: '连接状态', kpi_fonts: '已扫描本机字体', kpi_icc: 'ICC 色彩配置文件', kpi_studio: '工作室文件夹',
+        token_title: '浏览器连接码', lf_title: '本机字体', ff_title: '免费字体库', st_title: '色彩与工作室', au_title: '活动记录'
       },
       'en': {
-        nav_overview: 'Overview', nav_local_fonts: 'Local Fonts', nav_free_fonts: 'Free Fonts', nav_studio: 'Color & Studio', nav_audit: 'Audit Log',
-        locale_label: 'Language (36 Locales)', security_pill: 'Loopback Only · 0 Telemetry', open_web: 'Open photodew.com',
-        ov_title: 'Local Resource Bridge Active', ov_sub: 'Listening strictly on 127.0.0.1 loopback. Zero telemetry, zero uploads, zero generative AI.',
-        kpi_endpoint: 'Local Endpoint', kpi_fonts: 'Local Fonts Scanned', kpi_icc: 'ICC Color Profiles', kpi_studio: 'Studio Folders',
-        token_title: 'Pairing Token', lf_title: 'Local Fonts', ff_title: 'Free Fonts', st_title: 'Color & Studio', au_title: 'Audit Log'
+        nav_overview: 'Overview', nav_local_fonts: 'Local Fonts', nav_free_fonts: 'Free Fonts', nav_studio: 'Color & Studio', nav_audit: 'Activity',
+        locale_label: 'Language (36 Locales)', security_pill: 'Local Only', open_web: 'Open photodew.com',
+        ov_title: 'Local Resource Bridge Active', ov_sub: 'Runs locally on your computer without uploading your files.',
+        kpi_endpoint: 'Connection Status', kpi_fonts: 'Local Fonts Scanned', kpi_icc: 'ICC Color Profiles', kpi_studio: 'Studio Folders',
+        token_title: 'Browser Connection Code', lf_title: 'Local Fonts', ff_title: 'Free Fonts', st_title: 'Color & Studio', au_title: 'Activity'
       },
       'de': {
         nav_overview: 'Übersicht', nav_local_fonts: 'Lokale Schriften', nav_free_fonts: 'Freie Schriften', nav_studio: 'Farbe & Studio', nav_audit: 'Zugriffsprotokoll',
-        locale_label: 'Sprache (36 Sprachen)', security_pill: 'Nur Loopback · 0 Telemetrie', open_web: 'photodew.com öffnen',
-        ov_title: 'Lokale Ressourcenbrücke aktiv', ov_sub: 'Ausschließlich lokal über Loopback. Keine Telemetrie, kein Upload, keine generative KI.',
+        locale_label: 'Sprache (36 Sprachen)', security_pill: 'Nur lokal', open_web: 'photodew.com öffnen',
+        ov_title: 'Lokale Ressourcenbrücke aktiv', ov_sub: 'Läuft lokal auf Ihrem Computer, ohne Dateien hochzuladen.',
         kpi_endpoint: 'Lokaler Endpunkt', kpi_fonts: 'Lokale Schriften', kpi_icc: 'ICC-Farbprofile', kpi_studio: 'Studio-Ordner',
         token_title: 'Kopplungsschlüssel', lf_title: 'Lokale Schriften', ff_title: 'Freie Schriftbibliothek', st_title: 'Farbe & Studio', au_title: 'Zugriffsprotokoll'
       },
@@ -3983,7 +3983,7 @@ a { color: inherit; text-decoration: none; }
       'ja': {
         nav_overview: '概要', nav_local_fonts: 'ローカルフォント', nav_free_fonts: 'フリーフォント', nav_studio: 'カラーとスタジオ', nav_audit: 'アクセス監査',
         locale_label: '表示言語 (36 言語)', security_pill: 'ローカル専用 · テレメトリ 0', open_web: 'photodew.com を開く',
-        ov_title: 'ローカルリソースブリッジ稼働中', ov_sub: '127.0.0.1 ローカルループバック専用。テレメトリなし・外部送信なし・生成 AI 不使用。',
+        ov_title: 'ローカルリソースブリッジ稼働中', ov_sub: 'お使いのコンピューター上でローカル動作し、ファイルをアップロードしません。',
         kpi_endpoint: 'ローカルエンドポイント', kpi_fonts: 'スキャン済みフォント', kpi_icc: 'ICC カラープロファイル', kpi_studio: 'スタジオフォルダ',
         token_title: 'ペアリングトークン', lf_title: 'ローカルフォント', ff_title: 'フリーフォントライブラリ', st_title: 'カラーとスタジオ', au_title: 'アクセス監査'
       }
@@ -4019,7 +4019,7 @@ a { color: inherit; text-decoration: none; }
         },
         {
           id: 'lf3', name: 'SF Mono / JetBrains Mono', format: 'TTF', fontStack: 'var(--font-mono)',
-          specimen: 'http://127.0.0.1:43123 · sha256:a8f3c91e · RGB 16-bit',
+          specimen: 'PhotoDew Agent · RGB 16-bit · 0123456789',
           weights: [400, 500, 600, 700], selectedWeight: 400
         },
         {
@@ -4125,12 +4125,12 @@ a { color: inherit; text-decoration: none; }
 
       models: [
         {
-          id: 'u2netp', name: '轻量快速抠图', slug: 'u2netp', tier: 'Fast', size: '4.4 MB', license: 'Apache-2.0',
+          id: 'fast', name: '轻量快速抠图', slug: 'fast', tier: 'Fast', size: '4.4 MB', license: 'Apache-2.0',
           desc: '低内存占用，毫秒级主体前景蒙版估算，适合常规静物与电商白底初稿。',
           status: 'ready', progress: 100, errorMsg: ''
         },
         {
-          id: 'silueta', name: '高精度抠图', slug: 'silueta', tier: 'Quality', size: '42.1 MB', license: 'Apache-2.0',
+          id: 'quality', name: '高精度抠图', slug: 'quality', tier: 'Quality', size: '42.1 MB', license: 'Apache-2.0',
           desc: '高分辨率边缘细节保留，适合发丝、织物轮廓与半透明器皿精细蒙版。',
           status: 'idle', progress: 0, errorMsg: ''
         }
@@ -4167,7 +4167,7 @@ a { color: inherit; text-decoration: none; }
         { time: '16:52:14.208', origin: 'https://photodew.com', method: 'POST /api/workspace/save', status: 200, detail: '写入 cover-portrait-16bit.pdw 快照 a8f3c91e (18.4 MB)' },
         { time: '16:49:02.881', origin: 'https://photodew.com', method: 'GET /api/fonts/catalog', status: 200, detail: '返回 142 个已聚合本机字体家族元数据' },
         { time: '16:46:41.015', origin: 'https://photodew.com', method: 'GET /api/icc/profiles', status: 200, detail: '返回 22 份本机 ColorSync ICC 配置文件列表' },
-        { time: '16:44:19.503', origin: 'https://photodew.com', method: 'POST /api/cutout/infer', status: 200, detail: '本机 ONNX u2netp 完成 4096×2730 前景蒙版 (142ms)' },
+        { time: '16:44:19.503', origin: 'https://photodew.com', method: 'POST /api/cutout/infer', status: 200, detail: '本机快速抠图完成 4096×2730 前景蒙版 (142ms)' },
         { time: '16:41:08.774', origin: 'https://photodew.com', method: 'GET /api/workspace/list', status: 401, detail: '会话令牌缺失或已过期，已拒绝并提示重新配对' },
         { time: '16:38:55.112', origin: 'https://unknown-origin.example', method: 'GET /api/fonts/catalog', status: 403, detail: '来源域名不在 photodew.com 白名单内，直接拦截' }
       ]
@@ -4265,7 +4265,7 @@ a { color: inherit; text-decoration: none; }
     });
 
     /* -----------------------------------------------------------------------
-       5. Overview: KPI Sync, Pairing Token Copy & Auto-Update State Machine
+       5. Overview: KPI Sync, Browser Connection Code Copy & Auto-Update State Machine
        ----------------------------------------------------------------------- */
     function syncOverviewKPIs() {
       $('#kpi-fonts-count').textContent = String(state.scannedFontFiles);
@@ -4287,7 +4287,7 @@ a { color: inherit; text-decoration: none; }
       $('#copy-token-label').textContent = '已复制 ✓';
       clearTimeout(copyResetTimer);
       copyResetTimer = setTimeout(() => { $('#copy-token-label').textContent = '复制密钥'; }, 1800);
-      showToast('会话配对密钥已复制到剪贴板');
+      showToast('浏览器连接码已复制到剪贴板');
     });
 
     function renderUpdateCard() {
@@ -4323,7 +4323,7 @@ a { color: inherit; text-decoration: none; }
         title.textContent = '发现新版本';
         badge.className = 'pd-badge pd-badge-accent mono';
         badge.textContent = 'v0.6.0 → v0.6.1';
-        desc.textContent = '优化多目录字体并发扫描与 ICC 色彩空间索引；下载后自动执行 SHA-256 完整性校验并安全重启。';
+        desc.textContent = '优化多目录字体并发扫描与 ICC 色彩空间索引；下载后自动完成完整性校验并安全重启。';
         actions.innerHTML = `
           <button type="button" class="pd-btn pd-btn-ghost" data-upd="dismiss">忽略</button>
           <button type="button" class="pd-btn pd-btn-primary" data-upd="install">更新并重启</button>
@@ -4348,13 +4348,13 @@ a { color: inherit; text-decoration: none; }
           fill.style.width = `${state.updateProgress}%`;
           pct.textContent = `${state.updateProgress}%`;
           if (state.updateProgress >= 72 && state.updateProgress < 100) {
-            stage.textContent = '正在执行 SHA-256 完整性校验…';
+            stage.textContent = '正在校验安装包完整性…';
             const pill = $('#upd-live-pill');
-            if (pill) pill.textContent = '校验 SHA-256';
+            if (pill) pill.textContent = '正在校验';
           }
           if (state.updateProgress >= 100) {
             clearInterval(state.updateTimer);
-            stage.textContent = 'SHA-256 校验通过，正在安全重启应用…';
+            stage.textContent = '校验通过，正在安全重启应用…';
             const pill = $('#upd-live-pill');
             if (pill) { pill.className = 'pd-badge pd-badge-success mono'; pill.textContent = '准备重启'; }
             setTimeout(() => {
@@ -4616,11 +4616,11 @@ a { color: inherit; text-decoration: none; }
       btn.addEventListener('click', () => switchStudioTab(btn.dataset.studioTab));
     });
 
-    // 8.1 Workspaces + Immutable SHA-256 Version Timeline
+    // 8.1 Workspaces + Local Version History Timeline
     function renderWorkspaces() {
       const container = $('#ws-list');
       if (state.workspaces.length === 0) {
-        container.innerHTML = `<div class="pd-empty"><div class="pd-empty-title">尚未授权直存工作区</div><div class="pd-empty-desc">添加本机项目文件夹后，photodew.com 每次保存都将生成不可变 SHA-256 历史快照。</div></div>`;
+        container.innerHTML = `<div class="pd-empty"><div class="pd-empty-title">尚未授权直存工作区</div><div class="pd-empty-desc">添加本机项目文件夹后，photodew.com 每次保存都将生成本地历史快照（单文件最多保留 30 个近期版本，单工作区上限 2 GB）。</div></div>`;
         syncOverviewKPIs();
         return;
       }
@@ -4783,7 +4783,7 @@ a { color: inherit; text-decoration: none; }
         } else if (m.status === 'error') {
           stateBadges = `<span class="pd-badge pd-badge-danger">校验失败</span><span class="pd-badge mono">${esc(m.size)}</span>`;
           rightActions = `<button type="button" class="pd-btn pd-btn-sm pd-btn-primary" data-mod-act="download" data-mod-id="${m.id}">重试</button>`;
-          extraBlock = `<div class="pd-model-error-bar">${esc(m.errorMsg || 'SHA-256 校验失败或网络连接中断，已清理临时文件。')}</div>`;
+          extraBlock = `<div class="pd-model-error-bar">${esc(m.errorMsg || '完整性校验失败或网络连接中断，已清理临时文件。')}</div>`;
         }
 
         return `
@@ -4824,7 +4824,7 @@ a { color: inherit; text-decoration: none; }
             clearInterval(modelTimers[m.id]);
             m.status = 'ready';
             renderModels();
-            showToast(`${m.slug}.onnx 已下载并通过 SHA-256 校验`);
+            showToast(`${m.name} 已下载并完成完整性校验`);
           } else {
             renderModels();
           }
@@ -4841,7 +4841,7 @@ a { color: inherit; text-decoration: none; }
         showToast(`已从本机磁盘删除模型 ${m.slug}`);
       } else if (act === 'fail') {
         m.status = 'error';
-        m.errorMsg = 'SHA-256 摘要校验不匹配（预期 9d4e…7b10），已自动清理损坏临时文件，请点击重试。';
+        m.errorMsg = '文件完整性校验未通过，已自动清理损坏的临时文件，请点击重试。';
         renderModels();
       }
     });
@@ -4871,7 +4871,7 @@ a { color: inherit; text-decoration: none; }
     $('#btn-icc-rescan').addEventListener('click', () => showToast(`重新扫描完成：已加载 ${state.iccProfiles.length} 个系统 ICC 色彩配置文件`));
 
     /* -----------------------------------------------------------------------
-       9. Audit Log Page
+       9. Activity Page
        ----------------------------------------------------------------------- */
     const INITIAL_AUDIT = state.auditLogs.slice();
     function renderAudit() {

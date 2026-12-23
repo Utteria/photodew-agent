@@ -31,7 +31,7 @@ type InputSize struct {
 	Height int `json:"height"`
 }
 
-// ModelInfo matches photoia's AgentModel contract (apps/v2/src/host/agent-client.ts).
+// ModelInfo matches PhotoDew's AgentModel contract.
 type ModelInfo struct {
 	ID              string    `json:"id"`
 	Tier            string    `json:"tier"` // "fast" | "quality"
@@ -55,7 +55,7 @@ type JobError struct {
 	Message string `json:"message"`
 }
 
-// Job matches photoia's AgentJob contract (apps/v2/src/host/agent-client.ts).
+// Job matches PhotoDew's AgentJob contract.
 type Job struct {
 	ID       string    `json:"id"`
 	Kind     string    `json:"kind"`  // "model.download" | "model.infer"

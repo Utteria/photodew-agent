@@ -426,6 +426,28 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   font-weight: 600;
   letter-spacing: -0.02em;
 }
+.pd-stat-card__val--status {
+  font-size: 13.5px;
+  line-height: var(--lh-22);
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--success);
+}
+.pd-ltr-isolate {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.pd-legal-note {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  border: var(--w-hair) solid var(--warning-border);
+  border-inline-start: 3px solid var(--warning);
+  background: var(--warning-soft);
+  color: var(--fg);
+  font-size: var(--fs-11);
+  line-height: var(--lh-12);
+}
 
 .pd-card {
   display: flex;
@@ -554,7 +576,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 }
 .pd-input:hover, .pd-select:hover { border-color: var(--muted); }
 
-/* ── Pairing Token & Bottom-Anchored Version Card ──────────────────────────── */
+/* ── Browser Connection Code & Bottom-Anchored Version Card ────────────────── */
 .pd-token-row { display: flex; align-items: center; gap: var(--sp-2); min-inline-size: 0; }
 .pd-token-code {
   flex: 1 1 0;
@@ -808,6 +830,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   user-select: none;
   pointer-events: none;
 }
+[dir="rtl"] .pd-catalog-card__specimen-img {
+  object-position: right center;
+}
 [data-theme="dark"] .pd-catalog-card__specimen-img {
   filter: invert(0.92);
 }
@@ -1057,7 +1082,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .pd-icc-gray { color: var(--icc-gray-fg); background: var(--icc-gray-bg); }
 .pd-icc-lab  { color: var(--icc-lab-fg);  background: var(--icc-lab-bg); }
 
-/* ── Audit Log Dense Table ─────────────────────────────────────────────────── */
+/* ── Activity Dense Table ──────────────────────────────────────────────────── */
 .pd-audit-list {
   display: flex;
   flex-direction: column;
@@ -1067,7 +1092,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 }
 .pd-audit-row {
   display: grid;
-  grid-template-columns: 76px minmax(90px, 1fr) minmax(120px, 1.1fr) 54px minmax(0, 1.3fr);
+  grid-template-columns: 76px minmax(90px, 1fr) minmax(130px, 1.2fr) minmax(72px, auto) minmax(0, 1.2fr);
   align-items: center;
   gap: var(--sp-2);
   min-block-size: 36px;
@@ -1087,12 +1112,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  inline-size: 42px;
+  min-inline-size: 56px;
+  max-inline-size: 112px;
   block-size: 20px;
+  padding-inline: 8px;
   border-radius: var(--r-pill);
-  font-family: var(--font-mono);
   font-size: var(--fs-11);
-  font-weight: 700;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .pd-http-200 { background: var(--success-soft); color: var(--success); border: var(--w-hair) solid var(--success-border); }
 .pd-http-401 { background: var(--warning-soft); color: var(--warning); border: var(--w-hair) solid var(--warning-border); }

@@ -10,6 +10,19 @@ permissions:
   contents: read
 
 jobs:
+  copy-compliance:
+    name: Copy Compliance & 36-Locale Hard Locks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run dual compliance locks & fault-injection self-tests
+        run: |
+          node scripts/check-copy-compliance.test.mjs
+          node scripts/check-copy-compliance.mjs
+
   go-test:
     name: Go Test & Build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

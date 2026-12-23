@@ -250,23 +250,16 @@ func TestContractSchemasStructureAndQ1Capabilities(t *testing.T) {
 		t.Fatalf("schema agentVersion=%v, server=%s", versioning["agentVersion"], AgentVersion)
 	}
 
-	// Verify Q1: Go Agent v0.7.5 advertises only implemented capabilities and excludes v0.8.0 future capabilities
+	// Verify Go Agent v0.7.5 advertises only its exact 6 implemented capabilities
 	wantCaps := []string{"fonts", "icc", "assets", "workspace", "models", "ml"}
 	gotCapsRaw := versioning["advertisedCapabilities"].([]any)
 	if len(gotCapsRaw) != len(wantCaps) {
 		t.Fatalf("advertisedCapabilities=%v, want %v", gotCapsRaw, wantCaps)
 	}
-	capSet := map[string]bool{}
 	for i, c := range gotCapsRaw {
 		s := c.(string)
 		if s != wantCaps[i] {
 			t.Fatalf("advertisedCapabilities[%d]=%q, want %q", i, s, wantCaps[i])
-		}
-		capSet[s] = true
-	}
-	for _, forbidden := range []string{"ml.v2", "fonts.metrics", "fonts.preview", "entitlement"} {
-		if capSet[forbidden] {
-			t.Fatalf("v0.7.5 schema must NOT advertise %q", forbidden)
 		}
 	}
 
@@ -292,9 +285,10 @@ func TestContractSchemasStructureAndQ1Capabilities(t *testing.T) {
 		raw string
 	}{
 		{"OpenImageMessage", `{"type":"photodew:open-image","version":1,"handoffId":"handoff_12345678","filename":"shot.png","mimeType":"image/png","bytes":[137,80,78,71]}`},
+		{"OpenImageMessage", `{"type":"photodew:open-image","version":1,"handoffId":"handoff_12345678","filename":"shot.png","mimeType":"image/png","bytes":[137,80,78,71],"resized":true,"originalWidth":4000,"originalHeight":3000}`},
 		{"OpenImageAckMessage", `{"type":"photodew:open-image-ack","handoffId":"handoff_12345678"}`},
 		{"ConsumeHandoffRequest", `{"type":"photodew:consume-handoff","handoffId":"handoff_12345678"}`},
-		{"ConsumeHandoffResponse", `{"ok":true,"payload":{"bytesBase64":"iVBORw==","mimeType":"image/png","filename":"shot.png","createdAt":1700000000000,"byteLength":4}}`},
+		{"ConsumeHandoffResponse", `{"ok":true,"payload":{"bytesBase64":"iVBORw==","mimeType":"image/png","filename":"shot.png","createdAt":1700000000000,"byteLength":4,"resized":true,"originalWidth":4000,"originalHeight":3000}}`},
 		{"AckHandoffRequest", `{"type":"photodew:ack-handoff","handoffId":"handoff_12345678"}`},
 		{"AckHandoffResponse", `{"ok":true}`},
 	}
@@ -310,7 +304,7 @@ func TestContractSchemasStructureAndQ1Capabilities(t *testing.T) {
 		t.Fatalf("read spec/contract-v1/README.md: %v", err)
 	}
 	readme := string(readmeBytes)
-	for _, needle := range []string{"MIT", "ml.v2", "fonts.metrics", "fonts.preview", "entitlement"} {
+	for _, needle := range []string{"MIT", "Strict Capability Gating", "agent.hello"} {
 		if !strings.Contains(readme, needle) {
 			t.Fatalf("spec/contract-v1/README.md missing required section/term %q", needle)
 		}
@@ -430,8 +424,8 @@ func TestGoldenServerResponsesMatchAgentContractV1(t *testing.T) {
 	artReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:43123/artifacts", bytes.NewReader(rgba))
 	artReq.Header.Set("Origin", "https://photodew.com")
 	artReq.Header.Set("X-PhotoDew-Token", token)
-	artReq.Header.Set("X-Photoia-Width", "2")
-	artReq.Header.Set("X-Photoia-Height", "2")
+	artReq.Header.Set("X-PhotoDew-Width", "2")
+	artReq.Header.Set("X-PhotoDew-Height", "2")
 	artRec := httptest.NewRecorder()
 	h.ServeHTTP(artRec, artReq)
 	if artRec.Code != http.StatusOK {

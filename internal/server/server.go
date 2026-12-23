@@ -352,7 +352,7 @@ func (s *Server) applyCORS(w http.ResponseWriter, r *http.Request) bool {
 		}
 		w.Header().Set("Access-Control-Allow-Origin", origin)
 		w.Header().Set("Vary", "Origin")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-PhotoDew-Token, X-Photoia-Token, X-Photoia-Width, X-Photoia-Height")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-PhotoDew-Token, X-PhotoDew-Width, X-PhotoDew-Height, X-Photoia-Token, X-Photoia-Width, X-Photoia-Height")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
 		if r.Header.Get("Access-Control-Request-Private-Network") == "true" {
 			w.Header().Set("Access-Control-Allow-Private-Network", "true")
@@ -1317,10 +1317,18 @@ func (s *Server) Handler() http.Handler {
 			writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 			return
 		}
-		width, errW := strconv.Atoi(strings.TrimSpace(r.Header.Get("X-Photoia-Width")))
-		height, errH := strconv.Atoi(strings.TrimSpace(r.Header.Get("X-Photoia-Height")))
+		rawW := strings.TrimSpace(r.Header.Get("X-PhotoDew-Width"))
+		if rawW == "" {
+			rawW = strings.TrimSpace(r.Header.Get("X-Photoia-Width"))
+		}
+		rawH := strings.TrimSpace(r.Header.Get("X-PhotoDew-Height"))
+		if rawH == "" {
+			rawH = strings.TrimSpace(r.Header.Get("X-Photoia-Height"))
+		}
+		width, errW := strconv.Atoi(rawW)
+		height, errH := strconv.Atoi(rawH)
 		if errW != nil || errH != nil || width <= 0 || height <= 0 {
-			writeHTTPError(w, http.StatusBadRequest, "INVALID_DIMENSIONS", "missing or invalid X-Photoia-Width/Height")
+			writeHTTPError(w, http.StatusBadRequest, "INVALID_DIMENSIONS", "missing or invalid X-PhotoDew-Width/Height")
 			return
 		}
 		if width > 16384 || height > 16384 || int64(width)*int64(height)*4 > models.MaxArtifactBytes {

@@ -172,7 +172,7 @@ jobs:
             "$APP_PATH/Contents/MacOS/photodew-agent" version
             "$APP_PATH/Contents/MacOS/photodew-agent" check-runtime
             SMOKE_HOME="$(mktemp -d)"
-            HOME="$SMOKE_HOME" "$APP_PATH/Contents/MacOS/photodew-agent" --headless --port 43199 >"$SMOKE_HOME/agent.log" 2>&1 &
+            HOME="$SMOKE_HOME" "$APP_PATH/Contents/MacOS/photodew-agent" --daemon --port 43199 >"$SMOKE_HOME/agent.log" 2>&1 &
             SMOKE_PID=$!
             READY=0
             for i in $(seq 1 30); do
@@ -185,13 +185,13 @@ jobs:
             kill "$SMOKE_PID" 2>/dev/null || true
             wait "$SMOKE_PID" 2>/dev/null || true
             if [ "$READY" != "1" ]; then
-              echo "::error::Signed macOS .app failed headless launch smoke check"
+              echo "::error::Signed macOS .app failed daemon launch smoke check"
               cat "$SMOKE_HOME/agent.log"
               rm -rf "$SMOKE_HOME"
               exit 1
             fi
             rm -rf "$SMOKE_HOME"
-            echo "macOS signed .app Hardened Runtime dlopen + headless launch smoke PASSED"
+            echo "macOS signed .app Hardened Runtime dlopen + daemon launch smoke PASSED"
           fi
 
           RW_DMG="dist/PhotoDew-Agent-macos-${{ matrix.goarch }}-rw.dmg"
@@ -329,7 +329,7 @@ jobs:
             $rtProc = Start-Process -FilePath $exe -ArgumentList "check-runtime" -Wait -PassThru -NoNewWindow
             $LASTEXITCODE = $rtProc.ExitCode
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            $proc = Start-Process -FilePath $exe -ArgumentList "--headless", "--port", "43199" -PassThru -NoNewWindow
+            $proc = Start-Process -FilePath $exe -ArgumentList "--daemon", "--port", "43199" -PassThru -NoNewWindow
             try {
               $ready = $false
               for ($i = 0; $i -lt 30; $i++) {
@@ -339,7 +339,7 @@ jobs:
                 } catch {}
                 Start-Sleep -Milliseconds 250
               }
-              if (-not $ready) { throw "Windows packaged binary failed headless launch smoke check" }
+              if (-not $ready) { throw "Windows packaged binary failed daemon launch smoke check" }
               Write-Host "Windows packaged binary runtime + launch smoke PASSED"
             } finally {
               if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
@@ -415,8 +415,8 @@ jobs:
           Priority: optional
           Architecture: ${{ matrix.goarch }}
           Depends: libgtk-3-0, libwebkit2gtk-4.1-0
-          Maintainer: Utteria <hello@photodew.com>
-          Description: Open-source local companion agent for PhotoDew (system fonts & local resources)
+          Maintainer: Beijing Chaoshuang Technology Co., Ltd. <support@utteria.com>
+          Description: Local font and workspace helper for PhotoDew
           EOF
           cat > pkg/usr/share/applications/photodew-agent.desktop <<EOF
           [Desktop Entry]
@@ -440,7 +440,7 @@ jobs:
           "$SMOKE_DIR/photodew-agent" check-runtime
           SMOKE_HOME="$SMOKE_DIR/home"
           mkdir -p "$SMOKE_HOME"
-          HOME="$SMOKE_HOME" "$SMOKE_DIR/photodew-agent" --headless --port 43199 >"$SMOKE_DIR/agent.log" 2>&1 &
+          HOME="$SMOKE_HOME" "$SMOKE_DIR/photodew-agent" --daemon --port 43199 >"$SMOKE_DIR/agent.log" 2>&1 &
           SMOKE_PID=$!
           READY=0
           for i in $(seq 1 30); do
@@ -453,7 +453,7 @@ jobs:
           kill "$SMOKE_PID" 2>/dev/null || true
           wait "$SMOKE_PID" 2>/dev/null || true
           if [ "$READY" != "1" ]; then
-            echo "::error::Linux packaged binary failed headless launch smoke check"
+            echo "::error::Linux packaged binary failed daemon launch smoke check"
             cat "$SMOKE_DIR/agent.log"
             rm -rf "$SMOKE_DIR"
             exit 1
@@ -518,7 +518,7 @@ jobs:
 
             url "https://github.com/Utteria/photodew-agent/releases/download/v#{version}/PhotoDew-Agent-macos-#{arch}.dmg"
             name "PhotoDew Agent"
-            desc "Open-source local companion app bridging system and custom fonts to photodew.com"
+            desc "Local font and workspace helper for PhotoDew"
             homepage "https://photodew.com/agent"
 
             livecheck do

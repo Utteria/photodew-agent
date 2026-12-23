@@ -14,7 +14,7 @@
           <img src="favicon.svg" width="26" height="26" alt="PhotoDew" />
           <div>
             <div class="pd-brand__name">PhotoDew Agent</div>
-            <div class="pd-brand__ver" id="agent-version">MIT</div>
+            <div class="pd-brand__ver pd-ltr-isolate" id="agent-version" dir="ltr">MIT</div>
           </div>
         </div>
         <nav class="pd-nav" role="tablist">
@@ -48,14 +48,14 @@
             <svg class="pd-nav__icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M8 2 3 4v4c0 3.2 2.1 5.3 5 6 2.9-.7 5-2.8 5-6V4L8 2Z"></path><path d="m6 8 1.5 1.5L10.5 6.5"></path>
             </svg>
-            <span class="pd-nav__label" data-i18n="navAudit">Audit Log</span>
+            <span class="pd-nav__label" data-i18n="navAudit">Activity</span>
           </button>
         </nav>
         <div class="pd-sidebar__foot">
-          <select class="pd-select" id="locale-select" aria-label="Language"></select>
+          <select class="pd-select" id="locale-select" data-i18n-aria-label="ariaLanguage" aria-label="Language"></select>
           <div class="pd-status-pill">
             <span class="pd-status-pill__dot"></span>
-            <span data-i18n="loopbackPill">Loopback Only · 0 Telemetry</span>
+            <span data-i18n="loopbackPill">Runs Locally</span>
           </div>
           <a class="pd-open-web" id="open-web-link" href="https://photodew.com" data-i18n="openWeb">
             Open photodew.com →
@@ -67,14 +67,14 @@
         <!-- ── Overview ─────────────────────────────────────────────────────── -->
         <section class="pd-panel is-active" id="tab-overview">
           <header class="pd-head">
-            <h1 data-i18n="overviewTitle">Local Resource Bridge Running</h1>
-            <p data-i18n="overviewDesc">Safely bridges your local system and custom fonts to PhotoDew in your browser — 0 bytes ever uploaded.</p>
+            <h1 data-i18n="overviewTitle">PhotoDew Agent Ready</h1>
+            <p data-i18n="overviewDesc">Connects your local fonts, color profiles, and project folders directly to PhotoDew in your browser — everything runs locally on your computer without uploading your files.</p>
           </header>
 
           <div class="pd-stats">
             <div class="pd-stat-card">
-              <div class="pd-stat-card__label" data-i18n="statEndpoint">Local Endpoint</div>
-              <div class="pd-stat-card__val pd-mono" id="stat-endpoint">http://127.0.0.1:43123</div>
+              <div class="pd-stat-card__label" data-i18n="statConnection">Connection Status</div>
+              <div class="pd-stat-card__val pd-stat-card__val--status" id="stat-endpoint" data-i18n="statusConnected">Ready for photodew.com</div>
             </div>
             <div class="pd-stat-card">
               <div class="pd-stat-card__label" data-i18n="statFonts">Scanned Local Fonts</div>
@@ -92,15 +92,15 @@
 
           <div class="pd-card">
             <div class="pd-card__head">
-              <strong data-i18n="tokenTitle">Pairing Token</strong>
-              <span class="pd-badge" data-i18n="tokenBadge">Session Scoped</span>
+              <strong data-i18n="tokenTitle">Browser Connection Code</strong>
+              <span class="pd-badge" data-i18n="tokenBadge">This Session</span>
             </div>
             <p class="pd-muted" data-i18n="tokenDesc">
-              PhotoDew connects automatically for read-only fonts. Use this token if prompted for advanced local operations.
+              Fonts connect automatically in PhotoDew. Paste this code only when enabling direct local folder saving or creative assets.
             </p>
             <div class="pd-token-row">
-              <code class="pd-token-code" id="pairing-token">loading…</code>
-              <button type="button" class="pd-btn pd-btn--primary" id="copy-token-btn" data-i18n="copyToken">Copy Token</button>
+              <code class="pd-token-code pd-ltr-isolate" id="pairing-token" dir="ltr" data-i18n="loadingText">Loading…</code>
+              <button type="button" class="pd-btn pd-btn--primary" id="copy-token-btn" data-i18n="copyToken">Copy Code</button>
             </div>
           </div>
 
@@ -109,10 +109,10 @@
               <div class="pd-update-card__info">
                 <div class="pd-update-card__title-row">
                   <strong id="update-card-title" data-i18n="versionLabel">Version</strong>
-                  <span class="pd-badge" id="update-card-ver"></span>
+                  <span class="pd-badge pd-ltr-isolate" id="update-card-ver" dir="ltr"></span>
                 </div>
                 <p class="pd-muted" id="update-card-desc" data-i18n="updateAvailableDesc">
-                  Download, verify SHA-256 checksum, and restart automatically in one click.
+                  Download and restart automatically in one click.
                 </p>
               </div>
               <div class="pd-update-actions" id="update-actions-idle">
@@ -141,14 +141,17 @@
 
           <div class="pd-well">
             <div class="pd-card__head">
-              <strong data-i18n="customDirsTitle">Custom Font Directories</strong>
+              <strong data-i18n="customDirsTitle">Custom Font Folders</strong>
               <button type="button" class="pd-btn pd-btn--primary pd-btn--sm" id="pick-dir-btn" data-i18n="pickFolder">+ Choose Folder</button>
             </div>
             <p class="pd-muted" data-i18n="customDirsDesc">
-              Add folders containing your downloaded or commercial fonts (.ttf, .otf, .ttc, .woff2). PhotoDew reads them directly from disk — 0 bytes uploaded.
+              Add folders with your local fonts (.ttf, .otf, .ttc, .woff2). PhotoDew reads them directly on your computer without uploading your files.
+            </p>
+            <p class="pd-legal-note" data-i18n="localFontsLegalNotice">
+              Only import or add font files you are legally licensed to use (including commercial rights where needed); you are solely responsible for font licensing compliance in your exported work.
             </p>
             <div class="pd-dir-input-row">
-              <input type="text" class="pd-input pd-dir-input" id="custom-dir-input" data-i18n-placeholder="customDirPlaceholder" placeholder="Enter a local folder path, e.g. ~/Fonts" />
+              <input type="text" class="pd-input pd-dir-input" id="custom-dir-input" data-i18n-placeholder="customDirPlaceholder" placeholder="Or enter a folder path, e.g. ~/Fonts or /Users/name/MyFonts" />
               <button type="button" class="pd-btn pd-btn--sm" id="add-dir-btn" data-i18n="addDir">Add Folder</button>
             </div>
             <div class="pd-dir-feedback" id="dir-feedback" aria-live="polite"></div>
@@ -156,7 +159,7 @@
           </div>
 
           <div class="pd-local-toolbar">
-            <input type="search" class="pd-input pd-local-search" id="font-search" data-i18n-placeholder="searchPlaceholder" placeholder="Search font family name..." />
+            <input type="search" class="pd-input pd-local-search" id="font-search" data-i18n-placeholder="searchPlaceholder" placeholder="Search local font names…" />
             <label class="pd-catalog-size">
               <span id="local-size-val">26px</span>
               <input type="range" id="local-size-slider" min="16" max="48" value="26" />
@@ -179,12 +182,16 @@
             </div>
           </header>
 
+          <p class="pd-legal-note" data-i18n="officialCatalogLegalNotice">
+            Official catalog links directly to foundry websites (font files are not hosted here); verify the latest official EULA on each foundry site before commercial use.
+          </p>
+
           <div class="pd-catalog-toolbar">
             <div class="pd-catalog-toolbar__row">
-              <input type="search" class="pd-input pd-catalog-search" id="catalog-search" data-i18n-placeholder="catalogSearchPlaceholder" placeholder="Search 2,000+ fonts by name..." />
-              <select class="pd-select pd-catalog-select" id="catalog-source-select" aria-label="Source"></select>
-              <select class="pd-select pd-catalog-select" id="catalog-script-select" aria-label="Script"></select>
-              <select class="pd-select pd-catalog-select" id="catalog-cat-select" aria-label="Category"></select>
+              <input type="search" class="pd-input pd-catalog-search" id="catalog-search" data-i18n-placeholder="catalogSearchPlaceholder" placeholder="Search 2,000+ fonts by name…" />
+              <select class="pd-select pd-catalog-select" id="catalog-source-select" data-i18n-aria-label="ariaSource" aria-label="Source"></select>
+              <select class="pd-select pd-catalog-select" id="catalog-script-select" data-i18n-aria-label="ariaScript" aria-label="Script"></select>
+              <select class="pd-select pd-catalog-select" id="catalog-cat-select" data-i18n-aria-label="ariaCategory" aria-label="Category"></select>
             </div>
             <div class="pd-catalog-toolbar__row">
               <label class="pd-catalog-check">
@@ -211,10 +218,10 @@
         <section class="pd-panel" id="tab-studio">
           <header class="pd-head">
             <h1 data-i18n="studioTitle">Color Profiles, Local Assets &amp; Direct Save</h1>
-            <p data-i18n="studioDesc">Bridge OS ICC profiles, local LUTs/brushes, optional cutout models, and direct-save folders with unlimited version rollback — 0 bytes uploaded.</p>
+            <p data-i18n="studioDesc">Use OS ICC profiles, local LUTs/brushes, optional cutout models, and direct-save folders with up to 30 recent local history versions per file (2 GB cap per workspace) — everything runs locally on your computer without uploading your files.</p>
           </header>
 
-          <div class="pd-segmented" role="tablist" aria-label="Studio Modules">
+          <div class="pd-segmented" role="tablist" data-i18n-aria-label="ariaStudioModules" aria-label="Studio Modules">
             <button type="button" class="pd-seg-tab is-active" data-studio-pane="ws">
               <span class="pd-seg-label" data-i18n="segWorkspaces">Workspaces</span>
               <span class="pd-seg-count" id="seg-count-ws">0</span>
@@ -237,13 +244,13 @@
           <div class="pd-studio-pane is-active" id="studio-pane-ws">
             <div class="pd-card">
               <div class="pd-card__head">
-                <strong data-i18n="wsTitle">Direct-Save Workspaces (Unlimited Rollback)</strong>
+                <strong data-i18n="wsTitle">Direct-Save Workspaces (Local History)</strong>
                 <div class="pd-head__actions">
-                  <span class="pd-badge" data-i18n="wsBadge">Token Protected</span>
+                  <span class="pd-badge" data-i18n="wsBadge">Code Protected</span>
                   <button type="button" class="pd-btn pd-btn--primary pd-btn--sm" id="pick-ws-btn" data-i18n="pickFolder">+ Choose Folder</button>
                 </div>
               </div>
-              <p class="pd-muted" data-i18n="wsDesc">Authorize local project folders for instant Cmd+S direct save and autosave. Every save keeps an immutable local snapshot for unlimited rollback.</p>
+              <p class="pd-muted" data-i18n="wsDesc">Authorize local project folders for instant Cmd+S direct save and autosave. Keeps up to 30 recent local history versions per file (2 GB cap per workspace), stored locally in the project folder and not an offsite backup — regularly save backups of important originals.</p>
               <div class="pd-dir-input-row">
                 <input type="text" class="pd-input pd-dir-input" id="ws-dir-input" data-i18n-placeholder="wsPlaceholder" placeholder="Enter a local project folder, e.g. ~/Desktop/PhotoDew" />
                 <button type="button" class="pd-btn pd-btn--sm" id="add-ws-btn" data-i18n="addDir">Add Folder</button>
@@ -279,9 +286,9 @@
             <div class="pd-card">
               <div class="pd-card__head">
                 <strong data-i18n="modelsTitle">Offline Cutout Models (Optional)</strong>
-                <span class="pd-badge pd-badge--success" data-i18n="modelsBadge">Non-Generative · Local</span>
+                <span class="pd-badge pd-badge--success" data-i18n="modelsBadge">Runs Locally</span>
               </div>
-              <p class="pd-muted" data-i18n="modelsDesc">Optional ONNX foreground segmentation models for one-click cutout. Downloaded on demand to local disk with SHA-256 verification — zero images uploaded.</p>
+              <p class="pd-muted" data-i18n="modelsDesc">Optional local cutout models downloaded on demand for one-click background removal. Everything runs on your computer without uploading your images.</p>
               <div class="pd-model-list" id="models-list"></div>
             </div>
           </div>
@@ -302,14 +309,14 @@
           </div>
         </section>
 
-        <!-- ── Audit Log ────────────────────────────────────────────────────── -->
+        <!-- ── Activity ─────────────────────────────────────────────────────── -->
         <section class="pd-panel" id="tab-security">
           <header class="pd-head">
-            <h1 data-i18n="auditTitle">Access Audit</h1>
-            <p data-i18n="auditDesc">All local resource requests from PhotoDew are logged here in real time.</p>
+            <h1 data-i18n="auditTitle">Recent Activity</h1>
+            <p data-i18n="auditDesc">Recent local connections and file actions between PhotoDew and this computer.</p>
           </header>
           <div class="pd-card">
-            <div class="pd-card__head"><strong data-i18n="recentLogs">Recent Request Log</strong></div>
+            <div class="pd-card__head"><strong data-i18n="recentLogs">Activity History</strong></div>
             <div class="pd-audit-list" id="audit-list"></div>
           </div>
         </section>
@@ -321,7 +328,7 @@
     <div class="pd-drop-overlay" id="drop-overlay" hidden>
       <div class="pd-drop-overlay__box">
         <strong data-i18n="dropTitle">Drop .ttf, .otf, or .zip to install</strong>
-        <p class="pd-muted" data-i18n="dropDesc">Fonts are validated locally and installed to your OS font folder — 0 bytes uploaded.</p>
+        <p class="pd-muted" data-i18n="dropDesc">Fonts are validated locally and installed to your OS font folder on your computer without uploading your files.</p>
       </div>
     </div>
 

@@ -15,12 +15,6 @@
       "models",
       "ml"
     ],
-    "unadvertisedFutureCapabilities": [
-      "ml.v2",
-      "fonts.metrics",
-      "fonts.preview",
-      "entitlement"
-    ],
     "rules": {
       "breakingChangeRequiresMajorProtocolBump": true,
       "clientsMustGateOptionalFeaturesByCapabilities": true
@@ -38,8 +32,7 @@
     ],
     "tokenHeaders": [
       "Authorization",
-      "X-PhotoDew-Token",
-      "X-Photoia-Token"
+      "X-PhotoDew-Token"
     ],
     "tokenQueryParam": "token",
     "unauthenticatedRpcMethods": [
@@ -76,15 +69,12 @@
         "format": "Bearer <token>"
       },
       "X-PhotoDew-Token": {
-        "description": "Preferred custom pairing token header"
+        "description": "Preferred custom connection code / token header"
       },
-      "X-Photoia-Token": {
-        "description": "Legacy custom pairing token header alias"
-      },
-      "X-Photoia-Width": {
+      "X-PhotoDew-Width": {
         "description": "Positive integer image width for POST /artifacts"
       },
-      "X-Photoia-Height": {
+      "X-PhotoDew-Height": {
         "description": "Positive integer image height for POST /artifacts"
       }
     },
@@ -165,7 +155,7 @@
       "cors": true,
       "authRequired": true,
       "requestContentTypes": ["image/x-rgba"],
-      "requiredHeaders": ["X-Photoia-Width", "X-Photoia-Height"],
+      "requiredHeaders": ["X-PhotoDew-Width", "X-PhotoDew-Height"],
       "responseSchema": "#/$defs/ArtifactUploadResponse",
       "errorSchema": "#/$defs/HttpErrorEnvelope"
     },

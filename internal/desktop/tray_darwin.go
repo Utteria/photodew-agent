@@ -85,12 +85,12 @@ func pdTrayOnQuit() {
 	}
 }
 
-func startTray(iconPNG []byte, endpoint string, labels i18n.TrayStrings, cb trayCallbacks) {
+func startTray(iconPNG []byte, _ string, labels i18n.TrayStrings, cb trayCallbacks) {
 	trayMu.Lock()
 	trayCB = cb
 	trayMu.Unlock()
 
-	cStatus := C.CString(labels.RunningPrefix + " · " + endpoint)
+	cStatus := C.CString(labels.RunningPrefix)
 	cOpenWin := C.CString(labels.OpenWindow)
 	cRescan := C.CString(labels.RescanFonts)
 	cOpenEd := C.CString(labels.OpenEditor)
@@ -108,8 +108,8 @@ func startTray(iconPNG []byte, endpoint string, labels i18n.TrayStrings, cb tray
 	C.pdTrayStart(ptr, C.int(len(iconPNG)), cStatus, cOpenWin, cRescan, cOpenEd, cQuit)
 }
 
-func updateTrayLabels(endpoint string, labels i18n.TrayStrings) {
-	cStatus := C.CString(labels.RunningPrefix + " · " + endpoint)
+func updateTrayLabels(_ string, labels i18n.TrayStrings) {
+	cStatus := C.CString(labels.RunningPrefix)
 	cOpenWin := C.CString(labels.OpenWindow)
 	cRescan := C.CString(labels.RescanFonts)
 	cOpenEd := C.CString(labels.OpenEditor)
