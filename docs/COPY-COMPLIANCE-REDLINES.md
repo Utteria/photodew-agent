@@ -6,7 +6,7 @@ This document codifies the permanent copy, privacy, legal, i18n, and product-tru
 
 - **Legal Entity**: `Beijing Chaoshuang Technology Co., Ltd.`（北京超爽科技有限公司）
 - **Registered Address**: `Room 801, Tower B, 8/F, Building 1, No. 28 Xinxi Road, Haidian District, Beijing, 100085, China`
-- **Unified Support & Privacy Email**: `support@utteria.com` (never `hello@photodew.com` or personal emails)
+- **Unified Support & Privacy Email**: `support@utteria.com` (never `hello@photodew.com` or non-role `@utteria.com` addresses)
 - **Product Positioning**: `PhotoDew — Free local browser photo & PSD layer editor.` / PhotoDew Agent is the optional open-source local font and workspace helper for PhotoDew.
 - **Homebrew Cask `desc`**: `"Local font and workspace helper for PhotoDew"`
 - **Permanently 100% Free Forever**: PhotoDew (`photodew.com`, `photodew-agent`, `photodew-chrome-extension`) is permanently 100% free forever — there is no Pro paid tier, no subscription plan, no entitlement activation wall, and no paid ad removal.
@@ -34,4 +34,4 @@ This document codifies the permanent copy, privacy, legal, i18n, and product-tru
 
 - **Lock 1 (`scripts/check-copy-compliance.mjs`)**: 36-locale completeness, placeholder parity, anti-English-stuffing across 35 non-English locales, `index.html` vs `i18n.js[en]` zero drift, and RTL geometry/arrow enforcement.
 - **Lock 2 (`scripts/check-copy-compliance.mjs`)**: 0-hit forbidden-word & paid/Pro/subscription/entitlement scan across `README.md`, `PRIVACY.md`, `spec/contract-v1/**`, `docs/design/**`, `internal/gui/assets/**`, `internal/desktop/tray_darwin.go`, `cmd/photodew-agent/main.go`, `cloudflare-fonts-mirror/src/**`, `.github/workflows/release.yml`, plus `internal/` zero-`entitlement` check and official catalog generic-homepage ban.
-- **Fault-Injection Self-Test (`scripts/check-copy-compliance.test.mjs`)**: Proves Lock 1 (English stuffing), Lock 2 (forbidden words), and Lock 2 (paid/Pro/entitlement family) each fail closed with exit code `1`, while clean compliant fixtures and real open-source font names (`Be Vietnam Pro`, `Crimson Pro`, `Source Code Pro`) pass with exit code `0`.
+- **Fault-Injection Self-Test (`scripts/check-copy-compliance.test.mjs`)**: Proves Lock 1 (English stuffing), Lock 2 (forbidden words), Lock 2 (paid/Pro/entitlement family), and Lock 2 (non-role `@utteria.com` addresses) each fail closed with exit code `1`, while clean compliant fixtures (including `support@utteria.com` and real open-source font names `Be Vietnam Pro`, `Crimson Pro`, `Source Code Pro`) pass with exit code `0`.

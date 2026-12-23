@@ -3,8 +3,8 @@
 // Fault-injection self-test for scripts/check-copy-compliance.mjs.
 // Verifies that:
 //   1. Lock 1 exits 1 when English stuffing is injected into a non-English locale in i18n.js
-//   2. Lock 2 exits 1 when a forbidden word (e.g. "headless", "Unlimited Rollback", "Non-Generative") is injected
-//   3. A clean compliant fixture exits 0
+//   2. Lock 2 exits 1 when a forbidden word (e.g. "headless", "Unlimited Rollback", "Non-Generative") or non-role @utteria.com email is injected
+//   3. A clean compliant fixture (using support@utteria.com) exits 0
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -147,12 +147,12 @@ function runChecker(dir) {
 
 const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'pd-compliance-selftest-'));
 try {
-  // Test 1: Clean fixture MUST pass (exit 0)
+  // Test 1: Clean fixture (with support@utteria.com) MUST pass (exit 0)
   const cleanDir = path.join(tmpBase, 'clean');
   buildCleanFixture(cleanDir);
   const resClean = runChecker(cleanDir);
   assert.equal(resClean.status, 0, `Expected clean fixture exit 0, got ${resClean.status}:\n${resClean.stderr}`);
-  console.log(`[SELF-TEST PASS] Clean compliant fixture -> exit ${resClean.status}`);
+  console.log(`[SELF-TEST PASS] Clean compliant fixture (support@utteria.com allowed) -> exit ${resClean.status}`);
 
   // Test 2: Lock 1 Fault Injection (English stuffing in zh-CN) MUST fail (exit 1)
   const lock1Dir = path.join(tmpBase, 'fault-lock1-stuffing');
@@ -210,6 +210,27 @@ try {
   assert.match(resLock2Paid.stderr, /paid-pro-intl/, `Expected paid-pro-intl in stderr:\n${resLock2Paid.stderr}`);
   console.log(`[SELF-TEST PASS] Lock 2 fault injection (paid/Pro/Subscription/Entitlement) -> exit ${resLock2Paid.status}`);
   console.log(resLock2Paid.stderr.trim());
+
+  // Test 5: Lock 2 Fault Injection (non-role @utteria.com email) MUST fail (exit 1)
+  const lock2EmailDir = path.join(tmpBase, 'fault-lock2-non-role-email');
+  buildCleanFixture(lock2EmailDir, {
+    readme: [
+      '# PhotoDew Agent',
+      'Both PhotoDew and PhotoDew Agent are permanently 100% free and open-source — there are no paid tiers, no Pro version, no subscriptions, and no activation codes.',
+      'photodew-agent --daemon --port 43123',
+      'Beijing Chaoshuang Technology Co., Ltd.',
+      'Contact: alice@utteria.com or support@utteria.com',
+      'https://photodew.com/terms',
+      'https://photodew.com/privacy',
+    ].join('\n'),
+  });
+  const resLock2Email = runChecker(lock2EmailDir);
+  assert.equal(resLock2Email.status, 1, `Expected Lock 2 non-role email fault-injection exit 1, got ${resLock2Email.status}`);
+  assert.match(resLock2Email.stderr, /\[LOCK2\]/, `Expected [LOCK2] error in stderr:\n${resLock2Email.stderr}`);
+  assert.match(resLock2Email.stderr, /non-role-utteria-email/, `Expected non-role-utteria-email in stderr:\n${resLock2Email.stderr}`);
+  assert.match(resLock2Email.stderr, /alice@utteria\.com/, `Expected alice@utteria.com match in stderr:\n${resLock2Email.stderr}`);
+  console.log(`[SELF-TEST PASS] Lock 2 fault injection (non-role @utteria.com email) -> exit ${resLock2Email.status}`);
+  console.log(resLock2Email.stderr.trim());
 
   console.log('\nALL FAULT-INJECTION SELF-TESTS PASSED!');
 } finally {
